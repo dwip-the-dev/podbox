@@ -71,6 +71,15 @@ fun HomeScreen(
         }
     }
 
+    val continueEpisodes = remember(episodes, playerUi.episode) {
+        val fromSubs = episodes.filter { app.store.progressFor(it.id) > 0 }
+        val last = playerUi.episode ?: app.store.lastEpisode()
+        val combined = mutableListOf<Episode>()
+        if (last != null) combined.add(last)
+        combined.addAll(fromSubs.filter { it.id != last?.id })
+        combined.take(8)
+    }
+
     PullToRefreshBox(
         isRefreshing = app.feedLoading,
         onRefresh = { app.refreshSubscriptions() },
@@ -113,15 +122,6 @@ fun HomeScreen(
         }
 
         // ------------------------------------------------------ continue listening
-        val continueEpisodes = remember(episodes, playerUi.episode) {
-            val fromSubs = episodes.filter { app.store.progressFor(it.id) > 0 }
-            val last = playerUi.episode ?: app.store.lastEpisode()
-            val combined = mutableListOf<Episode>()
-            if (last != null) combined.add(last)
-            combined.addAll(fromSubs.filter { it.id != last?.id })
-            combined.take(8)
-        }
-
         if (continueEpisodes.isNotEmpty()) {
             item {
                 Column {

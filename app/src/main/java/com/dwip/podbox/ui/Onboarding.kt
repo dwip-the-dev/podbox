@@ -93,7 +93,7 @@ fun OnboardingScreen(
                     onDone = {
                         app.finishOnboarding(
                             name = name.trim().ifBlank { "Listener" },
-                            interests = picked.toList(),
+                            picked = picked.toList(),
                         )
                         onDone()
                     },

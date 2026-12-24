@@ -305,7 +305,7 @@ class AppState(context: Context) {
                 cues.isNotEmpty() -> null
                 episode.transcripts.isEmpty() ->
                     "This episode has no published transcript. Paste a free Groq key in Settings and PodBox will transcribe it for you."
-                else -> "The transcript link in this feed did not return any captions.
+                else -> "The transcript link in this feed did not return any captions."
             }
             transcriptLoading = false
         }

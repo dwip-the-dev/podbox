@@ -1,19 +1,28 @@
 package com.dwip.podbox.play
 
+import android.os.Bundle
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Keeps playback alive in the background and gives the system a media notification
  * (play / pause / seek from the lock screen and headset buttons).
+ *
+ * It also accepts one custom command — toggling silence skipping — because that flag lives on
+ * the ExoPlayer instance inside the service, not on the UI side controller.
  */
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -28,9 +37,39 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        exoPlayer = player
+
+        val callback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+            ): MediaSession.ConnectionResult {
+                val available = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                    .buildUpon()
+                    .add(SessionCommand(ACTION_SKIP_SILENCE, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(available)
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle,
+            ): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == ACTION_SKIP_SILENCE) {
+                    exoPlayer?.skipSilenceEnabled = args.getBoolean(KEY_ENABLED, false)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+        }
 
         mediaSession = MediaSession.Builder(this, player)
             .setId("podbox")
+            .setCallback(callback)
             .build()
     }
 
@@ -50,6 +89,12 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        exoPlayer = null
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_SKIP_SILENCE = "com.dwip.podbox.SET_SKIP_SILENCE"
+        const val KEY_ENABLED = "enabled"
     }
 }

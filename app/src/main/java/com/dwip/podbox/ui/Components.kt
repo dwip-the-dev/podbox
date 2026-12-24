@@ -148,7 +148,10 @@ fun SectionHeader(
 
 object TextStyles {
     val headlineSmall = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold)
+    val titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     val labelLarge = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    val labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    val bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
 }
 
 @Composable
@@ -279,7 +282,6 @@ fun PodcastTile(
     }
 }
 
-@Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EpisodeRow(

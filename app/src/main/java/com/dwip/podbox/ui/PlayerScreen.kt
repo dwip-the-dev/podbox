@@ -164,9 +164,10 @@ fun PlayerScreen(
             }
             val shareContext = LocalContext.current
             IconButton(onClick = {
+                val current = episode ?: return@IconButton
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, episode.title + " — " + episode.audioUrl)
+                    putExtra(Intent.EXTRA_TEXT, current.title + " — " + current.audioUrl)
                 }
                 runCatching {
                     shareContext.startActivity(Intent.createChooser(intent, "Share episode"))

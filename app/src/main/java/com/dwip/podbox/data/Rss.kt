@@ -189,7 +189,7 @@ object Rss {
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.TEXT -> sb.append(parser.text ?: "")
-                XmlPullParser.CDATA -> sb.append(parser.text ?: "")
+                XmlPullParser.CDSECT -> sb.append(parser.text ?: "")
                 XmlPullParser.START_TAG -> depth++
                 XmlPullParser.END_TAG -> {
                     depth--

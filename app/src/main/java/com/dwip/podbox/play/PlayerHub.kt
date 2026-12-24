@@ -6,8 +6,10 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import android.net.Uri
+import android.os.Bundle
 import com.dwip.podbox.data.Downloads
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Store
@@ -82,10 +84,7 @@ object PlayerHub {
                         val savedSpeed = this.store?.playbackSpeed ?: 1f
                         c.setPlaybackSpeed(savedSpeed)
                         if (this.store?.skipSilence == true) {
-                            try {
-                                c.skipSilenceEnabled = true
-                            } catch (_: Throwable) {
-                            }
+                            sendSkipSilence(true)
                         }
                         _ui.value = _ui.value.copy(speed = savedSpeed)
                     }
@@ -194,23 +193,26 @@ object PlayerHub {
     }
 
     fun setSkipSilence(enabled: Boolean) {
+        store?.skipSilence = enabled
+        sendSkipSilence(enabled)
+    }
+
+    /** The flag lives on the ExoPlayer inside the service, so we nudge it with a custom command. */
+    private fun sendSkipSilence(enabled: Boolean) {
         val c = controller ?: return
         try {
-            c.skipSilenceEnabled = enabled
+            val args = Bundle().apply { putBoolean(PlaybackService.KEY_ENABLED, enabled) }
+            c.sendCustomCommand(
+                SessionCommand(PlaybackService.ACTION_SKIP_SILENCE, Bundle.EMPTY),
+                args,
+            )
         } catch (_: Throwable) {
         }
-        store?.skipSilence = enabled
     }
 
     fun applySkipSilencePreference() {
-        val c = controller ?: return
         val enabled = store?.skipSilence ?: false
-        if (enabled) {
-            try {
-                c.skipSilenceEnabled = true
-            } catch (_: Throwable) {
-            }
-        }
+        if (enabled) sendSkipSilence(true)
     }
 
     fun setSpeed(speed: Float) {
