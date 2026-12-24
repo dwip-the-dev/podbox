@@ -69,19 +69,19 @@ fun LibraryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard(
                         icon = Icons.Rounded.QueueMusic,
-                        value = "${app.queue.size}",
+                        value = app.queue.size,
                         label = "Queue",
                         modifier = Modifier.weight(1f),
                     )
                     StatCard(
                         icon = Icons.Rounded.Favorite,
-                        value = "${app.favourites.size}",
+                        value = app.favourites.size,
                         label = "Favourites",
                         modifier = Modifier.weight(1f),
                     )
                     StatCard(
                         icon = Icons.Rounded.Subscriptions,
-                        value = "${app.subscriptions.size}",
+                        value = app.subscriptions.size,
                         label = "Podcasts",
                         modifier = Modifier.weight(1f),
                     )
@@ -208,10 +208,11 @@ fun LibraryScreen(
 @Composable
 private fun StatCard(
     icon: ImageVector,
-    value: String,
+    value: Int,
     label: String,
     modifier: Modifier = Modifier,
 ) {
+    val shown = animatedCounter(value)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -227,7 +228,7 @@ private fun StatCard(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = value,
+            text = shown.toString(),
             style = MaterialTheme.typography.headlineSmall,
             color = Palette.text,
         )

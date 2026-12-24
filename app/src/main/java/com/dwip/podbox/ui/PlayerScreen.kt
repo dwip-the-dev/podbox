@@ -297,20 +297,26 @@ fun PlayerScreen(
                 label = "10",
                 onClick = { PlayerHub.seekBy(-10_000) },
             )
-            Box(
-                modifier = Modifier
-                    .size(74.dp)
-                    .clip(CircleShape)
-                    .background(Palette.text)
-                    .clickable { PlayerHub.toggle() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play/Pause",
-                    tint = Palette.onPrimary,
-                    modifier = Modifier.size(36.dp),
-                )
+            Box(contentAlignment = Alignment.Center) {
+                if (ui.isPlaying) PulsingHalo(active = true)
+                if (ui.isBuffering) {
+                    LottiePulseRing(modifier = Modifier.size(104.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .background(Palette.text)
+                        .clickable { PlayerHub.toggle() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = Palette.onPrimary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
             }
             ControlButton(
                 icon = Icons.Rounded.Forward30,
@@ -411,16 +417,20 @@ private fun TranscriptPanel(
     onSeek: (Long) -> Unit,
 ) {
     if (app.transcriptLoading) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            repeat(5) {
-                ShimmerBox(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .height(20.dp),
-                    radius = 8,
-                )
-            }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            LottieWaveform(modifier = Modifier.size(140.dp, 70.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Syncing the transcript",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.textDim,
+            )
         }
         return
     }

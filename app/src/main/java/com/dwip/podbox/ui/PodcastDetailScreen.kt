@@ -24,6 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,21 +110,30 @@ fun PodcastDetailScreen(
                             maxLines = 2,
                         )
                         Spacer(Modifier.height(14.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (subscribed) Palette.card else Palette.primary)
-                                .clickable {
-                                    if (subscribed) app.unsubscribe(podcast) else app.subscribe(podcast)
-                                }
-                                .padding(horizontal = 18.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = if (subscribed) "Following" else "Follow",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (subscribed) Palette.primary else Palette.onPrimary,
-                                fontWeight = FontWeight.Bold,
-                            )
+                        var followBurst by remember { mutableStateOf(0) }
+                        Box(contentAlignment = Alignment.Center) {
+                            ConfettiBurst(trigger = followBurst, modifier = Modifier.size(180.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (subscribed) Palette.card else Palette.primary)
+                                    .clickable {
+                                        if (subscribed) {
+                                            app.unsubscribe(podcast)
+                                        } else {
+                                            app.subscribe(podcast)
+                                            followBurst++
+                                        }
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = if (subscribed) "Following" else "Follow",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (subscribed) Palette.primary else Palette.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }

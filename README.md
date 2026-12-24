@@ -70,6 +70,17 @@ Kotlin, Jetpack Compose (Material 3), Media3 ExoPlayer + MediaSessionService for
 playback and notifications, Coil for artwork. No DI framework, no network library, no database —
 the whole data flow lives in `AppState.kt` and `data/Store.kt`.
 
+## Credits
+
+- Motion: [Rive](https://rive.app) (`.riv` files) and [Lottie](https://airbnb.io/lottie/) (`.json` loaders).
+  The bundled `res/raw/*.riv` files are MIT-licensed samples from
+  [rive-app/rive-android](https://github.com/rive-app/rive-android) standing in until PodBox's own
+  art lands.
+- Interaction references: [60fps.design](https://60fps.design) (splash, mascot, loading, pulse,
+  stagger, spring physics, success state, confetti, ticker, shared element).
+- Layout references: [refero.design](https://refero.design).
+- Podcast search and artwork: Apple's public iTunes Search API.
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE).

@@ -120,28 +120,9 @@ private fun WelcomeStep(onContinue: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // animated waveform logo
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            repeat(5) { i ->
-                val height = 26f + 34f * kotlin.math.abs(
-                    kotlin.math.sin((phase * 2 * Math.PI + i * 0.9).toFloat())
-                )
-                Box(
-                    modifier = Modifier
-                        .width(12.dp)
-                        .height(height.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Palette.primary, Palette.primaryDeep)
-                            )
-                        )
-                )
-            }
-        }
+        RiveMascot(modifier = Modifier.size(190.dp))
+        Spacer(Modifier.height(8.dp))
+        LottieWaveform(modifier = Modifier.size(150.dp, 74.dp))
         Spacer(Modifier.height(36.dp))
         Text(
             text = "PodBox",
