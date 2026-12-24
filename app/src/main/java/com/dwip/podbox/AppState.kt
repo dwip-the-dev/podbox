@@ -214,7 +214,7 @@ class AppState(context: Context) {
         }
     }
 
-    fun setSearchQuery(query: String) {
+    fun updateSearchQuery(query: String) {
         searchQuery = query
     }
 

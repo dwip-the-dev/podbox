@@ -52,7 +52,7 @@ fun SearchScreen(
     var query by remember { mutableStateOf(app.searchQuery) }
 
     LaunchedEffect(query) {
-        app.setSearchQuery(query)
+        app.updateSearchQuery(query)
         if (query.trim().length >= 2) {
             delay(350)
             app.runSearch()
@@ -107,7 +107,7 @@ fun SearchScreen(
                         },
                     )
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = ""; app.setSearchQuery("") }, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = { query = ""; app.updateSearchQuery("") }, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Clear",
