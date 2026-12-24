@@ -73,9 +73,8 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // Motion: Lottie for looping loaders, Rive for characterful animation
+    // Motion: Lottie for looping loaders and vector animation
     implementation("com.airbnb.android:lottie-compose:6.7.1")
-    implementation("app.rive:rive-android:11.17.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

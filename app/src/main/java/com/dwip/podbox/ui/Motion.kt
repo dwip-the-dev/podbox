@@ -1,25 +1,26 @@
 package com.dwip.podbox.ui
 
-import androidx.annotation.RawRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import app.rive.runtime.kotlin.RiveAnimationView
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -31,57 +32,10 @@ import kotlin.math.sin
 /**
  * Motion layer.
  *
- * Rive (.riv) carries the characterful animations — mascot, play button, success state.
- * Lottie (JSON) carries the repeatable loaders — it is tiny and loops perfectly.
- * Everything else (transitions, springs, press feedback) is native Compose animation so it
- * stays on the 120 Hz frame budget.
- *
- * The bundled .riv files are MIT-licensed samples from rive-app/rive-android, used as
- * placeholders until PodBox's own art lands.
+ * Lottie (JSON) carries the repeatable loaders — tiny, loops perfectly, no native code.
+ * Everything else is native Compose animation on graphicsLayer, so it stays inside the
+ * 120 Hz frame budget and never needs a third-party runtime.
  */
-
-// ---------------------------------------------------------------- Rive
-
-/** Renders a .riv file from res/raw, autoplaying its default animation. */
-@Composable
-fun RiveBox(
-    @RawRes resourceId: Int,
-    modifier: Modifier = Modifier,
-    stateMachineName: String? = null,
-    animationName: String? = null,
-) {
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            RiveAnimationView(context).apply {
-                setRiveResource(
-                    resourceId,
-                    stateMachineName = stateMachineName,
-                    animationName = animationName,
-                    autoplay = true,
-                )
-            }
-        },
-    )
-}
-
-/** Onboarding mascot. */
-@Composable
-fun RiveMascot(modifier: Modifier = Modifier) {
-    RiveBox(R.raw.mascot, modifier)
-}
-
-/** Play / pause button art for the player. */
-@Composable
-fun RivePlayButton(modifier: Modifier = Modifier) {
-    RiveBox(R.raw.play_button_event_example, modifier)
-}
-
-/** Success state shown when onboarding finishes. */
-@Composable
-fun RiveSuccess(modifier: Modifier = Modifier) {
-    RiveBox(R.raw.rewards_demo, modifier)
-}
 
 // ---------------------------------------------------------------- Lottie
 
@@ -107,10 +61,92 @@ fun LottiePulseRing(modifier: Modifier = Modifier) {
     )
 }
 
+// ---------------------------------------------------------------- mascot
+
+/**
+ * Onboarding hero: a breathing orb wrapped in two orbiting rings with a live waveform inside.
+ * Pure Compose canvas — no native code, no asset loading, no crash surface.
+ */
+@Composable
+fun AnimatedMascot(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "mascot")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing)),
+        label = "phase",
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse",
+    )
+
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension * 0.30f
+
+        // two slow orbiting rings
+        repeat(2) { index ->
+            val angle = phase * 2f * Math.PI.toFloat() * (1f + index * 0.4f) + index * 1.6f
+            val orbitRadius = radius * (1.5f + index * 0.32f)
+            val dot = Offset(
+                center.x + cos(angle) * orbitRadius,
+                center.y + sin(angle) * orbitRadius,
+            )
+            drawCircle(
+                color = Palette.primary.copy(alpha = 0.55f - index * 0.2f),
+                radius = size.minDimension * (0.022f - index * 0.006f),
+                center = dot,
+            )
+            drawCircle(
+                color = Palette.primary.copy(alpha = 0.10f),
+                radius = orbitRadius,
+                center = center,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f),
+            )
+        }
+
+        // breathing core
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Palette.primaryDeep, Palette.primaryDim.copy(alpha = 0.85f), Color.Transparent),
+                center = center,
+                radius = radius * pulse * 1.6f,
+            ),
+            radius = radius * pulse,
+            center = center,
+        )
+
+        // five bars bouncing inside the core
+        val bars = 5
+        val barWidth = radius * 0.14f
+        val gap = radius * 0.26f
+        repeat(bars) { i ->
+            val wave = kotlin.math.abs(sin(phase * 2f * Math.PI.toFloat() * 1.6f + i * 0.8f))
+            val barHeight = radius * (0.35f + 0.9f * wave)
+            val x = center.x + (i - (bars - 1) / 2f) * gap
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.92f),
+                topLeft = Offset(x - barWidth / 2f, center.y - barHeight / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),
+            )
+        }
+    }
+}
+
+/** Kept for the onboarding screen; draws the animated mascot. */
+@Composable
+fun RiveMascot(modifier: Modifier = Modifier) {
+    AnimatedMascot(modifier)
+}
+
 // ---------------------------------------------------------------- confetti
 
 /**
- * One-shot particle burst for "follow" and "favourite". Pure Canvas, ~40 particles,
+ * One-shot particle burst for "follow" and "favourite". Pure Canvas, ~36 particles,
  * runs for 900 ms and then stops drawing so it costs nothing at rest.
  */
 @Composable
@@ -141,7 +177,6 @@ fun ConfettiBurst(
                 speed = 0.55f + (index % 7) * 0.1f,
                 color = colors[index % colors.size],
                 size = 3f + (index % 4) * 1.4f,
-                spin = (index % 9) * 12f,
             )
         }
     }
@@ -173,7 +208,6 @@ private data class Particle(
     val speed: Float,
     val color: Color,
     val size: Float,
-    val spin: Float,
 )
 
 // ---------------------------------------------------------------- misc
@@ -204,5 +238,30 @@ fun PulsingHalo(
                 center = Offset(size.width / 2f, size.height / 2f),
             )
         }
+    }
+}
+
+/** Success flash used when onboarding finishes. */
+@Composable
+fun SuccessPulse(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "success")
+    val scale by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "scale",
+    )
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension * 0.28f * scale
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Palette.mint.copy(alpha = 0.8f), Palette.primary.copy(alpha = 0.25f), Color.Transparent),
+                center = center,
+                radius = radius * 1.6f,
+            ),
+            radius = radius,
+            center = center,
+        )
     }
 }
