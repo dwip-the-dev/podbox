@@ -125,10 +125,21 @@ object PlayerHub {
 
     // ------------------------------------------------------------- transport
 
+    /** Puts an episode back on the mini player without starting playback. */
+    fun restore(episode: Episode, positionMs: Long) {
+        if (_ui.value.episode != null) return
+        _ui.value = _ui.value.copy(
+            episode = episode,
+            positionMs = positionMs,
+            durationMs = episode.durationSec * 1000,
+            isPlaying = false,
+        )
+    }
+
     fun play(episode: Episode) {
         val c = controller ?: return
         val previous = _ui.value.episode
-        if (previous?.id == episode.id) {
+        if (previous?.id == episode.id && c.mediaItemCount > 0) {
             toggle()
             return
         }
@@ -154,6 +165,12 @@ object PlayerHub {
 
     fun toggle() {
         val c = controller ?: return
+        val ep = _ui.value.episode
+        if (c.mediaItemCount == 0 && ep != null) {
+            _ui.value = _ui.value.copy(episode = null)
+            play(ep)
+            return
+        }
         if (c.isPlaying) c.pause() else c.play()
         push()
     }
@@ -234,6 +251,7 @@ object PlayerHub {
     private fun onEpisodeEnded() {
         val ep = _ui.value.episode ?: return
         store?.setProgress(ep.id, 0L)
+        store?.setPlayed(ep.id, true)
     }
 
     // ------------------------------------------------------------- sleep timer

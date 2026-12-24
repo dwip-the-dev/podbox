@@ -165,6 +165,7 @@ fun LibraryScreen(
                     onPlay = { app.play(ep); onOpenPlayer() },
                     onClick = { app.play(ep); onOpenPlayer() },
                     onQueue = { app.deleteDownload(ep) },
+                    played = app.played.contains(ep.id),
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }
@@ -210,6 +211,7 @@ fun LibraryScreen(
                     onPlay = { app.play(ep); onOpenPlayer() },
                     onClick = { app.play(ep); onOpenPlayer() },
                     onQueue = { app.removeFromQueue(ep) },
+                    played = app.played.contains(ep.id),
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }

@@ -267,6 +267,41 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsCard(title = "Storage") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val usedBytes = remember { com.dwip.podbox.data.Downloads.usedBytes(context) }
+                Text(
+                    text = "Downloads",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.text,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (usedBytes > 0) "${usedBytes / (1024 * 1024)} MB on this device"
+                    else "Nothing downloaded yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Clear app data",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.danger,
+                    modifier = Modifier.clickable {
+                        app.store.clearAll()
+                        savedFlash = true
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Removes subscriptions, progress, downloads and keys. Restart the app afterwards.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textFaint,
+                )
+            }
+        }
+
+        item {
             SettingsCard(title = "Appearance") {
                 Text(
                     text = "Accent",

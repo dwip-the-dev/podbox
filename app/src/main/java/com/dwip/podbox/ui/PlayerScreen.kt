@@ -58,7 +58,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import android.content.Intent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,7 +162,16 @@ fun PlayerScreen(
                     tint = Palette.primary,
                 )
             }
-            IconButton(onClick = { }) {
+            val shareContext = LocalContext.current
+            IconButton(onClick = {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, episode.title + " — " + episode.audioUrl)
+                }
+                runCatching {
+                    shareContext.startActivity(Intent.createChooser(intent, "Share episode"))
+                }
+            }) {
                 Icon(
                     imageVector = Icons.Rounded.Share,
                     contentDescription = "Share",

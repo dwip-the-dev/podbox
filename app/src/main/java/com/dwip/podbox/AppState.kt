@@ -125,6 +125,9 @@ class AppState(context: Context) {
     var downloads by mutableStateOf(store.downloads())
         private set
 
+    var played by mutableStateOf(store.played())
+        private set
+
     var chapters by mutableStateOf<List<com.dwip.podbox.data.Chapter>>(emptyList())
         private set
 
@@ -139,8 +142,21 @@ class AppState(context: Context) {
     fun start() {
         PlayerHub.init(appContext, store)
         PlayerHub.onFinished = { playNextFromQueue() }
+        restoreLastPlayed()
         refreshSubscriptions()
         if (discover.isEmpty()) loadDiscover()
+    }
+
+    /** Brings the last episode back onto the mini player, paused where you left it. */
+    private fun restoreLastPlayed() {
+        val last = store.lastEpisode() ?: return
+        PlayerHub.restore(last, store.progressFor(last.id))
+    }
+
+    fun togglePlayed(episode: Episode) {
+        val isPlayed = played.contains(episode.id)
+        played = store.setPlayed(episode.id, !isPlayed)
+        if (!isPlayed) store.setProgress(episode.id, 0L)
     }
 
     fun refreshSubscriptions() {

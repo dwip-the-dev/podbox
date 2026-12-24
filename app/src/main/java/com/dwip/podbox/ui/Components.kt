@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
@@ -278,6 +280,8 @@ fun PodcastTile(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
 fun EpisodeRow(
     episode: Episode,
     progressMs: Long,
@@ -285,13 +289,18 @@ fun EpisodeRow(
     onClick: () -> Unit,
     onQueue: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
+    played: Boolean = false,
+    onTogglePlayed: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val playing = PlayerHub.ui.collectAsState().value.episode?.id == episode.id
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { onTogglePlayed?.invoke() },
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -324,13 +333,25 @@ fun EpisodeRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = episode.title,
-                style = TextStyles.titleMedium,
-                color = Palette.text,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.Top) {
+                if (played) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Played",
+                        tint = Palette.mint,
+                        modifier = Modifier
+                            .padding(top = 2.dp, end = 6.dp)
+                            .size(16.dp),
+                    )
+                }
+                Text(
+                    text = episode.title,
+                    style = TextStyles.titleMedium,
+                    color = if (played) Palette.textDim else Palette.text,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = buildString {

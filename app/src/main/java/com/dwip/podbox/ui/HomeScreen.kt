@@ -24,7 +24,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,6 +48,7 @@ import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.play.PlayerHub
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     app: AppState,
@@ -68,6 +71,11 @@ fun HomeScreen(
         }
     }
 
+    PullToRefreshBox(
+        isRefreshing = app.feedLoading,
+        onRefresh = { app.refreshSubscriptions() },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -224,6 +232,8 @@ fun HomeScreen(
                     onPlay = { app.play(episode); onOpenPlayer() },
                     onClick = { app.play(episode); onOpenPlayer() },
                     onDownload = { app.download(episode) },
+                    played = app.played.contains(episode.id),
+                    onTogglePlayed = { app.togglePlayed(episode) },
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }
@@ -237,6 +247,7 @@ fun HomeScreen(
                 )
             }
         }
+    }
     }
 }
 

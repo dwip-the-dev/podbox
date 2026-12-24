@@ -174,6 +174,8 @@ fun PodcastDetailScreen(
                 onClick = { app.play(episode); onOpenPlayer() },
                 onQueue = { app.addToQueue(episode) },
                 onDownload = { app.download(episode) },
+                played = app.played.contains(episode.id),
+                onTogglePlayed = { app.togglePlayed(episode) },
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }

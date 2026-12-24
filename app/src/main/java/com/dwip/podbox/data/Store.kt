@@ -58,6 +58,27 @@ class Store(context: Context) {
         prefs.edit().putLong("progress_$episodeId", ms).apply()
     }
 
+    // -------------------------------------------------------------- played
+
+    fun played(): Set<String> {
+        val raw = prefs.getString(KEY_PLAYED, null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
+    fun setPlayed(episodeId: String, played: Boolean): Set<String> {
+        val next = played().toMutableSet()
+        if (played) next.add(episodeId) else next.remove(episodeId)
+        val arr = JSONArray()
+        next.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_PLAYED, arr.toString()).apply()
+        return next
+    }
+
     // -------------------------------------------------------------- favourites
 
     fun favourites(): Set<String> {
@@ -244,7 +265,13 @@ class Store(context: Context) {
             prefs.edit().putString(KEY_INTERESTS, value.joinToString("|")).apply()
         }
 
+    /** Wipes everything the app stored locally. */
+    fun clearAll() {
+        prefs.edit().clear().apply()
+    }
+
     companion object {
+        private const val KEY_PLAYED = "played"
         private const val KEY_SUBS = "subscriptions"
         private const val KEY_FAVS = "favourites"
         private const val KEY_LAST_EPISODE = "last_episode"
