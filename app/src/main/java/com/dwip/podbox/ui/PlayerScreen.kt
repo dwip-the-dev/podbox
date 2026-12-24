@@ -46,6 +46,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,8 +84,9 @@ fun PlayerScreen(
     }
 
     val cues = app.transcriptCues
-    val activeCueIndex by remember(cues, ui.positionMs) {
-        derivedStateOf { Transcripts.activeIndex(cues, ui.positionMs) }
+    val positionState = rememberUpdatedState(ui.positionMs)
+    val activeCueIndex by remember(cues) {
+        derivedStateOf { Transcripts.activeIndex(cues, positionState.value) }
     }
     val activeCue: Cue? = cues.getOrNull(activeCueIndex)
 
