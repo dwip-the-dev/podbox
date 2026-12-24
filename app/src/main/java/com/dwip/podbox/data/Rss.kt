@@ -48,6 +48,7 @@ object Rss {
         var itemImage: String? = null
         var itemGuid: String? = null
         var itemTranscripts = mutableListOf<TranscriptRef>()
+        var itemChapters: String? = null
 
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -65,6 +66,7 @@ object Rss {
                             itemImage = null
                             itemGuid = null
                             itemTranscripts = mutableListOf()
+                            itemChapters = null
                         }
                         "title" -> {
                             val t = readText(parser)
@@ -124,6 +126,10 @@ object Rss {
                                 if (url != null && !inItem && channelImage == null) channelImage = url
                             }
                         }
+                        "chapters" -> {
+                            val url = attr(parser, "url")
+                            if (inItem && url != null) itemChapters = url
+                        }
                         "transcript" -> {
                             val url = attr(parser, "url")
                             val type = attr(parser, "type") ?: "text/vtt"
@@ -151,6 +157,7 @@ object Rss {
                                     pubDate = itemPubDate,
                                     durationSec = itemDuration,
                                     transcripts = itemTranscripts.toList(),
+                                    chaptersUrl = itemChapters,
                                 )
                             )
                         }

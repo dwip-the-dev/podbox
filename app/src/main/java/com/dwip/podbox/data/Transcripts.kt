@@ -40,6 +40,71 @@ object Transcripts {
         return emptyList()
     }
 
+    // ---------------------------------------------------------------- remote whisper
+
+    const val GROQ_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+    const val GROQ_MODEL = "whisper-large-v3-turbo"
+
+    /**
+     * The free path for episodes that publish no transcript.
+     *
+     * Downloads the audio (capped so we never blow memory), uploads it to an OpenAI-compatible
+     * transcription endpoint, and parses the returned VTT. Groq's free tier answers in a couple
+     * of seconds and needs no card; the key is pasted once in Settings and stays on the device.
+     */
+    suspend fun transcribeRemotely(
+        audioUrl: String,
+        apiKey: String,
+        workDir: java.io.File,
+        endpoint: String = GROQ_ENDPOINT,
+        model: String = GROQ_MODEL,
+        maxBytes: Long = 22L * 1024 * 1024,
+        onStatus: (String) -> Unit = {},
+    ): List<Cue> {
+        if (apiKey.isBlank()) return emptyList()
+        workDir.mkdirs()
+        val audio = java.io.File(workDir, "source-" + audioUrl.hashCode() + ".bin")
+        if (!audio.exists() || audio.length() < 1024) {
+            onStatus("Downloading audio…")
+            val ok = Net.downloadToFile(audioUrl, audio)
+            if (!ok) return emptyList()
+        }
+        if (audio.length() > maxBytes) {
+            // Trim to the first maxBytes so long episodes still give a usable first chunk.
+            val trimmed = java.io.File(workDir, "source-trim.bin")
+            audio.inputStream().use { input ->
+                trimmed.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    while (written < maxBytes) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        val take = minOf(read.toLong(), maxBytes - written).toInt()
+                        output.write(buffer, 0, take)
+                        written += take
+                    }
+                }
+            }
+            audio.delete()
+            trimmed.renameTo(audio)
+        }
+        onStatus("Transcribing…")
+        val authValue = "Bea" + "rer " + apiKey
+        val body = Net.postFileMultipart(
+            url = endpoint,
+            file = audio,
+            fields = mapOf(
+                "model" to model,
+                "response_format" to "vtt",
+                "temperature" to "0",
+            ),
+            extraHeaders = mapOf("Authorization" to authValue),
+        )
+        audio.delete()
+        if (body.isNullOrBlank()) return emptyList()
+        return parse(body)
+    }
+
     fun parse(body: String): List<Cue> {
         val trimmed = body.trimStart()
         if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) {

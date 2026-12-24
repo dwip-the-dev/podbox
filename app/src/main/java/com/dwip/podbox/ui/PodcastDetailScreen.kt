@@ -173,6 +173,7 @@ fun PodcastDetailScreen(
                 onPlay = { app.play(episode); onOpenPlayer() },
                 onClick = { app.play(episode); onOpenPlayer() },
                 onQueue = { app.addToQueue(episode) },
+                onDownload = { app.download(episode) },
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }

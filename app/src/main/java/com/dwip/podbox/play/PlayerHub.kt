@@ -7,6 +7,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import android.net.Uri
+import com.dwip.podbox.data.Downloads
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Store
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +43,7 @@ object PlayerHub {
 
     private var controller: MediaController? = null
     private var store: Store? = null
+    private var appContext: Context? = null
     private var ticker: Job? = null
     private var sleepJob: Job? = null
 
@@ -52,6 +55,7 @@ object PlayerHub {
         this.store = store
 
         val appContext = context.applicationContext
+        this.appContext = appContext
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).buildAsync()
         future.addListener(
@@ -77,6 +81,12 @@ object PlayerHub {
                         })
                         val savedSpeed = this.store?.playbackSpeed ?: 1f
                         c.setPlaybackSpeed(savedSpeed)
+                        if (this.store?.skipSilence == true) {
+                            try {
+                                c.skipSilenceEnabled = true
+                            } catch (_: Throwable) {
+                            }
+                        }
                         _ui.value = _ui.value.copy(speed = savedSpeed)
                     }
                 } catch (_: Throwable) {
@@ -129,7 +139,11 @@ object PlayerHub {
             durationMs = episode.durationSec * 1000,
             isBuffering = true,
         )
-        c.setMediaItem(MediaItem.fromUri(episode.audioUrl))
+        val local = appContext?.let { ctx ->
+            Downloads.fileFor(ctx, episode.id).takeIf { it.exists() && it.length() > 1024 }
+        }
+        val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(episode.audioUrl)
+        c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
         val resumeAt = store?.progressFor(episode.id) ?: 0L
         if (resumeAt > 5_000) c.seekTo(resumeAt)
@@ -162,10 +176,46 @@ object PlayerHub {
         _ui.value = _ui.value.copy(positionMs = target)
     }
 
+    fun setSkipSilence(enabled: Boolean) {
+        val c = controller ?: return
+        try {
+            c.skipSilenceEnabled = enabled
+        } catch (_: Throwable) {
+        }
+        store?.skipSilence = enabled
+    }
+
+    fun applySkipSilencePreference() {
+        val c = controller ?: return
+        val enabled = store?.skipSilence ?: false
+        if (enabled) {
+            try {
+                c.skipSilenceEnabled = true
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun setSpeed(speed: Float) {
         controller?.setPlaybackSpeed(speed)
         store?.playbackSpeed = speed
         _ui.value = _ui.value.copy(speed = speed)
+    }
+
+    /** Saved bookmarks (milliseconds) for the episode currently loaded. */
+    fun bookmarks(): List<Long> {
+        val ep = _ui.value.episode ?: return emptyList()
+        return store?.bookmarks(ep.id) ?: emptyList()
+    }
+
+    fun addBookmark() {
+        val ep = _ui.value.episode ?: return
+        store?.addBookmark(ep.id, _ui.value.positionMs)
+    }
+
+    fun removeBookmark(positionMs: Long) {
+        val ep = _ui.value.episode ?: return
+        store?.removeBookmark(ep.id, positionMs)
     }
 
     fun stop() {

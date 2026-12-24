@@ -28,6 +28,19 @@ PodBox at a transcribe endpoint you host yourself (a Cloudflare Worker is includ
 3. A 150 ms ticker reads the Media3 player position; the transcript looks up the active cue by
    binary search and highlights / auto-scrolls to it. Tapping a line seeks the player.
 
+## Transcription: the three free routes
+
+PodBox tries these in order, so most episodes cost nothing and need no setup:
+
+1. **The podcast's own transcript.** Many feeds publish `<podcast:transcript>` (VTT/SRT/JSON).
+   PodBox reads it directly — instant, offline, zero cost.
+2. **A free Whisper key.** Settings → *Free Whisper key (Groq)*. Keys are free at
+   console.groq.com (no card). PodBox downloads the audio, uploads it, and gets a
+   time-stamped VTT back — usually within a few seconds. This runs from the device.
+3. **Your own transcribe worker.** Self-hosted (Cloudflare Workers AI), see below.
+
+If an episode has none of these, the transcript panel tells you exactly which step to take.
+
 ## Running the transcribe worker (optional)
 
 Only needed for episodes with no published transcript.

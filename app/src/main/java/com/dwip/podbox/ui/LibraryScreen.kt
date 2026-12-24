@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,9 +82,9 @@ fun LibraryScreen(
                         modifier = Modifier.weight(1f),
                     )
                     StatCard(
-                        icon = Icons.Rounded.Subscriptions,
-                        value = app.subscriptions.size,
-                        label = "Podcasts",
+                        icon = Icons.Rounded.DownloadDone,
+                        value = app.downloads.size,
+                        label = "Downloads",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -143,6 +145,28 @@ fun LibraryScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                 }
+            }
+        }
+
+        if (app.downloads.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Downloads",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            items(app.downloads, key = { it.id }) { ep ->
+                EpisodeRow(
+                    episode = ep,
+                    progressMs = app.store.progressFor(ep.id),
+                    onPlay = { app.play(ep); onOpenPlayer() },
+                    onClick = { app.play(ep); onOpenPlayer() },
+                    onQueue = { app.deleteDownload(ep) },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
             }
         }
 

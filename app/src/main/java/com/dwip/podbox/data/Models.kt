@@ -51,6 +51,7 @@ data class Episode(
     val pubDate: Long,
     val durationSec: Long,
     val transcripts: List<TranscriptRef> = emptyList(),
+    val chaptersUrl: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -61,6 +62,7 @@ data class Episode(
         put("audioUrl", audioUrl)
         put("pubDate", pubDate)
         put("durationSec", durationSec)
+        put("chaptersUrl", chaptersUrl ?: "")
         put("transcripts", JSONArray().apply {
             transcripts.forEach { t ->
                 put(JSONObject().apply { put("url", t.url); put("type", t.type) })
@@ -89,6 +91,7 @@ data class Episode(
                 pubDate = o.optLong("pubDate", 0L),
                 durationSec = o.optLong("durationSec", 0L),
                 transcripts = refs,
+                chaptersUrl = o.optString("chaptersUrl").ifBlank { null },
             )
         }
     }

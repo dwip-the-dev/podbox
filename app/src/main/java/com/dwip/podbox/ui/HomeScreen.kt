@@ -223,6 +223,7 @@ fun HomeScreen(
                     else app.store.progressFor(episode.id),
                     onPlay = { app.play(episode); onOpenPlayer() },
                     onClick = { app.play(episode); onOpenPlayer() },
+                    onDownload = { app.download(episode) },
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }

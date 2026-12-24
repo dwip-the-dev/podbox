@@ -19,9 +19,22 @@ object Palette {
     val card = Color(0xFF1A1A24)
     val cardHigh = Color(0xFF262631)
     val muted = Color(0xFF2B2B38)
-    val primary = Color(0xFFB9A6F5)
-    val primaryDeep = Color(0xFF7A5CF0)
-    val primaryDim = Color(0xFF5B4E8F)
+    var primary by androidx.compose.runtime.mutableStateOf(Color(0xFFB9A6F5))
+        private set
+    var primaryDeep by androidx.compose.runtime.mutableStateOf(Color(0xFF7A5CF0))
+        private set
+    var primaryDim by androidx.compose.runtime.mutableStateOf(Color(0xFF5B4E8F))
+        private set
+
+    /** Swaps the lavender accent for one of the presets. State-backed, so the UI recolours live. */
+    fun applyAccent(name: String) {
+        when (name) {
+            "mint" -> { primary = Color(0xFF8CE0C4); primaryDeep = Color(0xFF2E9C82); primaryDim = Color(0xFF2F6B5C) }
+            "amber" -> { primary = Color(0xFFF2C46B); primaryDeep = Color(0xFFD08A24); primaryDim = Color(0xFF7A5A26) }
+            "rose" -> { primary = Color(0xFFF29AC0); primaryDeep = Color(0xFFC0437A); primaryDim = Color(0xFF74304F) }
+            else -> { primary = Color(0xFFB9A6F5); primaryDeep = Color(0xFF7A5CF0); primaryDim = Color(0xFF5B4E8F) }
+        }
+    }
     val onPrimary = Color(0xFF15101F)
     val text = Color(0xFFF6F6FA)
     val textDim = Color(0xFF9B9BA7)

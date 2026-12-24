@@ -122,6 +122,18 @@ class AppState(context: Context) {
     var favourites by mutableStateOf(store.favourites())
         private set
 
+    var downloads by mutableStateOf(store.downloads())
+        private set
+
+    var chapters by mutableStateOf<List<com.dwip.podbox.data.Chapter>>(emptyList())
+        private set
+
+    var chapterEpisodeId by mutableStateOf<String?>(null)
+        private set
+
+    var transcriptStatus by mutableStateOf<String?>(null)
+        private set
+
     // ------------------------------------------------------------- actions
 
     fun start() {
@@ -225,6 +237,21 @@ class AppState(context: Context) {
 
     // ------------------------------------------------------------- transcript
 
+    fun loadChapters(episode: Episode) {
+        val url = episode.chaptersUrl
+        if (url.isNullOrBlank()) {
+            chapters = emptyList()
+            return
+        }
+        if (chapterEpisodeId == episode.id && chapters.isNotEmpty()) return
+        chapterEpisodeId = episode.id
+        chapters = emptyList()
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { com.dwip.podbox.data.Chapters.load(url) }
+            if (chapterEpisodeId == episode.id) chapters = loaded
+        }
+    }
+
     fun loadTranscript(episode: Episode) {
         if (transcriptEpisode?.id == episode.id && transcriptCues.isNotEmpty()) return
         transcriptEpisode = episode
@@ -238,17 +265,31 @@ class AppState(context: Context) {
             val cues = if (cached != null) {
                 cached
             } else {
-                withContext(Dispatchers.IO) {
+                var result = withContext(Dispatchers.IO) {
                     Transcripts.load(episode, store.transcribeEndpoint)
-                }.also { if (it.isNotEmpty()) transcriptCache[episode.id] = it }
+                }
+                if (result.isEmpty() && !store.transcribeKey.isNullOrBlank()) {
+                    result = withContext(Dispatchers.IO) {
+                        Transcripts.transcribeRemotely(
+                            audioUrl = episode.audioUrl,
+                            apiKey = store.transcribeKey ?: "",
+                            workDir = java.io.File(appContext.cacheDir, "transcribe"),
+                            model = store.transcribeModel,
+                            onStatus = { },
+                        )
+                    }
+                    transcriptStatus = null
+                }
+                if (result.isNotEmpty()) transcriptCache[episode.id] = result
+                result
             }
             transcriptCues = cues
             transcriptParagraphs = Transcripts.paragraphs(cues)
             transcriptMessage = when {
                 cues.isNotEmpty() -> null
                 episode.transcripts.isEmpty() ->
-                    "This episode has no published transcript yet. Add a transcribe endpoint in Settings to generate one."
-                else -> "The transcript link in this feed did not return any captions."
+                    "This episode has no published transcript. Paste a free Groq key in Settings and PodBox will transcribe it for you."
+                else -> "The transcript link in this feed did not return any captions.
             }
             transcriptLoading = false
         }
@@ -259,6 +300,21 @@ class AppState(context: Context) {
     fun play(episode: Episode) {
         PlayerHub.play(episode)
         store.saveLastEpisode(episode)
+    }
+
+    fun download(episode: Episode) {
+        val existing = downloads.firstOrNull { it.id == episode.id }
+        if (existing == null) {
+            downloads = downloads + episode
+            store.saveDownloads(downloads)
+        }
+        com.dwip.podbox.data.Downloads.start(appContext, episode)
+    }
+
+    fun deleteDownload(episode: Episode) {
+        com.dwip.podbox.data.Downloads.remove(appContext, episode.id)
+        downloads = downloads.filterNot { it.id == episode.id }
+        store.saveDownloads(downloads)
     }
 
     fun addToQueue(episode: Episode) {

@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val appState = AppState(applicationContext)
+        Palette.applyAccent(appState.store.accent)
 
         setContent {
             PodBoxTheme {

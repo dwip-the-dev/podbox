@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,10 +82,15 @@ fun PlayerScreen(
     var tab by remember { mutableStateOf("Transcript") }
     var showCaptions by remember { mutableStateOf(app.store.captionsEnabled) }
 
-    // Load the subtitle track whenever the episode changes.
+    // Load the subtitle track and chapter markers whenever the episode changes.
     LaunchedEffect(episode?.id) {
-        episode?.let { app.loadTranscript(it) }
+        episode?.let {
+            app.loadTranscript(it)
+            app.loadChapters(it)
+        }
     }
+
+    var bookmarkTick by remember { mutableStateOf(0) }
 
     val cues = app.transcriptCues
     val positionState = rememberUpdatedState(ui.positionMs)
@@ -141,6 +150,16 @@ fun PlayerScreen(
                 letterSpacing = 2.sp,
             )
             Spacer(Modifier.weight(1f))
+            IconButton(onClick = {
+                PlayerHub.addBookmark()
+                bookmarkTick++
+            }) {
+                Icon(
+                    imageVector = Icons.Rounded.BookmarkAdd,
+                    contentDescription = "Bookmark this moment",
+                    tint = Palette.primary,
+                )
+            }
             IconButton(onClick = { }) {
                 Icon(
                     imageVector = Icons.Rounded.Share,
@@ -339,7 +358,13 @@ fun PlayerScreen(
                 .padding(horizontal = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            listOf("Transcript", "Queue", "Show notes").forEach { label ->
+            val tabs = buildList {
+                add("Transcript")
+                if (app.chapters.isNotEmpty()) add("Chapters")
+                add("Queue")
+                add("Show notes")
+            }
+            tabs.forEach { label ->
                 val selected = tab == label
                 Column(
                     modifier = Modifier.clickable { tab = label },
@@ -379,6 +404,7 @@ fun PlayerScreen(
                     activeCueIndex = activeCueIndex,
                     onSeek = { ms -> PlayerHub.seekTo(ms) },
                 )
+                "Chapters" -> ChaptersPanel(app, ui.positionMs)
                 "Queue" -> QueuePanel(app)
                 else -> ShowNotesPanel(episode)
             }
@@ -456,12 +482,36 @@ private fun TranscriptPanel(
                 color = Palette.textDim,
                 textAlign = TextAlign.Center,
             )
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.primary)
+                    .clickable { app.transcriptEpisode?.let { app.loadTranscript(it) } }
+                    .padding(horizontal = 18.dp, vertical = 11.dp),
+            ) {
+                Text(
+                    text = "Try transcribing again",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Palette.onPrimary,
+                )
+            }
         }
         return
     }
 
     val paragraphs = app.transcriptParagraphs
     val listState = rememberLazyListState()
+    var query by remember { mutableStateOf("") }
+    val matches = remember(paragraphs, query) {
+        if (query.isBlank()) emptyList()
+        else paragraphs.mapIndexedNotNull { index, paragraph ->
+            if (paragraph.text.contains(query, ignoreCase = true)) index else null
+        }
+    }
+    val bookmarks = remember(app.transcriptEpisode, app.chapters) {
+        PlayerHub.bookmarks()
+    }
     val activeParagraph = remember(paragraphs, activeCueIndex) {
         paragraphs.indexOfFirst { p -> p.cues.any { it == cues.getOrNull(activeCueIndex) } }
     }
@@ -478,11 +528,68 @@ private fun TranscriptPanel(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (bookmarks.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(bookmarks) { mark ->
+                    Chip(
+                        label = formatClock(mark),
+                        selected = false,
+                        onClick = { onSeek(mark) },
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Palette.card)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = Palette.textDim,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Palette.text, fontSize = 14.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.primary),
+                singleLine = true,
+                decorationBox = { inner ->
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search the transcript",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.textFaint,
+                        )
+                    }
+                    inner()
+                },
+            )
+            if (query.isNotEmpty()) {
+                Text(
+                    text = if (matches.isEmpty()) "0" else matches.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.primary,
+                )
+            }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+        ) {
         items(paragraphs.size) { index ->
             val paragraph = paragraphs[index]
             val isActive = paragraph.cues.any { it == cues.getOrNull(activeCueIndex) }
@@ -509,6 +616,55 @@ private fun TranscriptPanel(
                         } else Modifier
                     ),
             )
+        }
+        }
+    }
+}
+
+@Composable
+private fun ChaptersPanel(app: AppState, positionMs: Long) {
+    if (app.chapters.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "This episode has no chapters",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.textDim,
+            )
+        }
+        return
+    }
+    val active = com.dwip.podbox.data.Chapters.activeIndex(app.chapters, positionMs)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        items(app.chapters.size) { index ->
+            val chapter = app.chapters[index]
+            val isActive = index == active
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isActive) Palette.primaryDim.copy(alpha = 0.22f) else Palette.surface)
+                    .clickable { PlayerHub.seekTo(chapter.startMs) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatClock(chapter.startMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isActive) Palette.primary else Palette.textFaint,
+                    modifier = Modifier.width(56.dp),
+                )
+                Text(
+                    text = chapter.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isActive) Palette.text else Palette.textDim,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }

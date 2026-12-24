@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.dwip.podbox.data.DownloadStatus
+import com.dwip.podbox.data.Downloads
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.play.PlayerHub
@@ -280,6 +284,7 @@ fun EpisodeRow(
     onPlay: () -> Unit,
     onClick: () -> Unit,
     onQueue: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val playing = PlayerHub.ui.collectAsState().value.episode?.id == episode.id
@@ -344,13 +349,27 @@ fun EpisodeRow(
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PlayCircleButton(isPlaying = playing, onClick = onPlay)
-            if (onQueue != null) {
-                IconButton(onClick = onQueue, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Add to queue",
-                        tint = Palette.textFaint,
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onDownload != null) {
+                    val downloadState = Downloads.states.collectAsState().value[episode.id]
+                    val downloaded = downloadState?.status == DownloadStatus.DONE
+                    IconButton(onClick = onDownload, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                            contentDescription = "Download",
+                            tint = if (downloaded) Palette.primary else Palette.textFaint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (onQueue != null) {
+                    IconButton(onClick = onQueue, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Add to queue",
+                            tint = Palette.textFaint,
+                        )
+                    }
                 }
             }
         }

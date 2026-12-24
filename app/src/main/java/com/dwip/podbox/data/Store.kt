@@ -168,6 +168,73 @@ class Store(context: Context) {
             prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
         }
 
+    // -------------------------------------------------------------- downloads
+
+    fun downloads(): List<Episode> {
+        val raw = prefs.getString(KEY_DOWNLOADS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { Episode.fromJson(it) }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveDownloads(list: List<Episode>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_DOWNLOADS, arr.toString()).apply()
+    }
+
+    // -------------------------------------------------------------- bookmarks
+
+    fun bookmarks(episodeId: String): List<Long> {
+        val raw = prefs.getString("bookmarks_$episodeId", null) ?: return emptyList()
+        return raw.split(",").mapNotNull { it.trim().toLongOrNull() }.sorted()
+    }
+
+    fun addBookmark(episodeId: String, positionMs: Long): List<Long> {
+        val next = (bookmarks(episodeId) + positionMs).distinct().sorted()
+        prefs.edit().putString("bookmarks_$episodeId", next.joinToString(",")).apply()
+        return next
+    }
+
+    fun removeBookmark(episodeId: String, positionMs: Long): List<Long> {
+        val next = bookmarks(episodeId).filterNot { it == positionMs }
+        prefs.edit().putString("bookmarks_$episodeId", next.joinToString(",")).apply()
+        return next
+    }
+
+    // -------------------------------------------------------------- playback extras
+
+    var skipSilence: Boolean
+        get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
+        }
+
+    // -------------------------------------------------------------- transcription
+
+    var transcribeKey: String?
+        get() = prefs.getString(KEY_TRANSCRIBE_KEY, null)?.ifBlank { null }
+        set(value) {
+            prefs.edit().putString(KEY_TRANSCRIBE_KEY, value?.trim() ?: "").apply()
+        }
+
+    var transcribeModel: String
+        get() = prefs.getString(KEY_TRANSCRIBE_MODEL, "whisper-large-v3-turbo") ?: "whisper-large-v3-turbo"
+        set(value) {
+            prefs.edit().putString(KEY_TRANSCRIBE_MODEL, value.trim()).apply()
+        }
+
+    var accent: String
+        get() = prefs.getString(KEY_ACCENT, "violet") ?: "violet"
+        set(value) {
+            prefs.edit().putString(KEY_ACCENT, value).apply()
+        }
+
     var interests: List<String>
         get() = prefs.getString(KEY_INTERESTS, null)
             ?.split("|")
@@ -189,5 +256,10 @@ class Store(context: Context) {
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_INTERESTS = "interests"
+        private const val KEY_DOWNLOADS = "downloads"
+        private const val KEY_SKIP_SILENCE = "skip_silence"
+        private const val KEY_TRANSCRIBE_KEY = "transcribe_key"
+        private const val KEY_TRANSCRIBE_MODEL = "transcribe_model"
+        private const val KEY_ACCENT = "accent"
     }
 }
