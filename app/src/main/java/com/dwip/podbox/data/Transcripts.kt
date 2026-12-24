@@ -1,0 +1,212 @@
+package com.dwip.podbox.data
+
+import org.json.JSONObject
+
+/**
+ * Transcripts, time-synced to the audio.
+ *
+ * Three free sources, tried in this order:
+ *   1. Podcasting 2.0 <podcast:transcript> — the feed already ships subtitles for many shows.
+ *   2. A transcript URL published in an episode's feed metadata (VTT / SRT / JSON).
+ *   3. A transcribe endpoint you host yourself (see server/worker.js — Cloudflare Workers AI,
+ *      free tier). Only used when 1 and 2 both come up empty.
+ *
+ * Everything comes back as [Cue]s with millisecond offsets so the UI can follow the playhead.
+ */
+object Transcripts {
+
+    suspend fun load(episode: Episode, serverBase: String?): List<Cue> {
+        // Prefer VTT, then JSON, then SRT.
+        val ordered = episode.transcripts.sortedBy { ref ->
+            when (ref.type.lowercase()) {
+                "text/vtt", "application/x-subrip" -> 0
+                "application/json" -> 1
+                else -> 2
+            }
+        }
+        for (ref in ordered) {
+            val body = Net.getText(ref.url) ?: continue
+            val cues = parse(body)
+            if (cues.isNotEmpty()) return cues
+        }
+        if (!serverBase.isNullOrBlank()) {
+            val url = serverBase.trimEnd('/') + "/transcribe?url=" + Net.enc(episode.audioUrl)
+            val body = Net.getText(url, 90_000)
+            if (body != null) {
+                val cues = parse(body)
+                if (cues.isNotEmpty()) return cues
+            }
+        }
+        return emptyList()
+    }
+
+    fun parse(body: String): List<Cue> {
+        val trimmed = body.trimStart()
+        if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) {
+            return parseVtt(body)
+        }
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            return parseJsonTranscript(body)
+        }
+        return emptyList()
+    }
+
+    // ---------------------------------------------------------------- VTT
+
+    fun parseVtt(body: String): List<Cue> {
+        val cues = mutableListOf<Cue>()
+        val lines = body.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            if (line.contains("-->")) {
+                val times = line.split("-->")
+                if (times.size == 2) {
+                    val start = parseTime(times[0])
+                    val end = parseTime(times[1].substringBefore(' ').trim())
+                    val text = mutableListOf<String>()
+                    var j = i + 1
+                    while (j < lines.size && lines[j].isNotBlank()) {
+                        text.add(cleanText(lines[j]))
+                        j++
+                    }
+                    val joined = text.joinToString(" ").trim()
+                    if (joined.isNotEmpty()) {
+                        cues.add(Cue(start, if (end > start) end else start + 2500, joined))
+                    }
+                    i = j
+                    continue
+                }
+            }
+            i++
+        }
+        return cues.sortedBy { it.startMs }
+    }
+
+    // ---------------------------------------------------------------- SRT
+
+    fun parseSrt(body: String): List<Cue> = parseVtt(body)
+
+    // ---------------------------------------------------------------- JSON
+
+    fun parseJsonTranscript(body: String): List<Cue> {
+        val out = mutableListOf<Cue>()
+        try {
+            val root = JSONObject(body)
+            val segs = root.optJSONArray("segments") ?: root.optJSONArray("cues")
+            if (segs != null) {
+                for (i in 0 until segs.length()) {
+                    val s = segs.optJSONObject(i) ?: continue
+                    val start = (s.optDouble("startTime", -1.0).takeIf { it >= 0 } ?: s.optDouble("start", 0.0))
+                    val end = (s.optDouble("endTime", -1.0).takeIf { it >= 0 } ?: s.optDouble("end", 0.0))
+                    val text = s.optString("text").ifBlank { s.optString("body") }
+                    if (text.isBlank()) continue
+                    out.add(
+                        Cue(
+                            startMs = (start * 1000).toLong(),
+                            endMs = (end * 1000).toLong(),
+                            text = cleanText(text),
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return out.sortedBy { it.startMs }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /** "00:01:02.500" / "01:02,500" / "62.5" -> milliseconds. */
+    fun parseTime(raw: String): Long {
+        val s = raw.trim().replace(',', '.')
+        if (s.isEmpty()) return 0L
+        var hours = 0L
+        var minutes = 0L
+        var seconds = 0.0
+        val parts = s.split(':')
+        when (parts.size) {
+            3 -> {
+                hours = parts[0].toLongOrNull() ?: 0L
+                minutes = parts[1].toLongOrNull() ?: 0L
+                seconds = parts[2].toDoubleOrNull() ?: 0.0
+            }
+            2 -> {
+                minutes = parts[0].toLongOrNull() ?: 0L
+                seconds = parts[1].toDoubleOrNull() ?: 0.0
+            }
+            else -> seconds = s.toDoubleOrNull() ?: 0.0
+        }
+        return hours * 3_600_000L + minutes * 60_000L + (seconds * 1000).toLong()
+    }
+
+    private val tagRegex = Regex("<[^>]+>")
+
+    fun cleanText(input: String): String {
+        var s = input.replace(tagRegex, "")
+        s = s.replace("&nbsp;", " ")
+        s = s.replace("&amp;", "&")
+        s = s.replace("&quot;", "\"")
+        s = s.replace("&#39;", "'")
+        s = s.replace("&lt;", "<")
+        s = s.replace("&gt;", ">")
+        return s.trim()
+    }
+
+    /**
+     * Groups caption cues into readable paragraphs for the transcript panel: consecutive cues are
+     * joined until the paragraph gets long enough or there is a noticeable pause. Each paragraph
+     * keeps its own cue range so the active sentence can still be highlighted.
+     */
+    data class Paragraph(val startMs: Long, val endMs: Long, val text: String, val cues: List<Cue>)
+
+    fun paragraphs(cues: List<Cue>, maxChars: Int = 260, gapMs: Long = 2200): List<Paragraph> {
+        if (cues.isEmpty()) return emptyList()
+        val out = mutableListOf<Paragraph>()
+        val bucket = mutableListOf<Cue>()
+        val sb = StringBuilder()
+
+        fun flush() {
+            if (bucket.isEmpty()) return
+            out.add(
+                Paragraph(
+                    startMs = bucket.first().startMs,
+                    endMs = bucket.last().endMs,
+                    text = sb.toString().trim(),
+                    cues = bucket.toList(),
+                )
+            )
+            bucket.clear()
+            sb.setLength(0)
+        }
+
+        for (cue in cues) {
+            val prev = bucket.lastOrNull()
+            val gap = if (prev != null) cue.startMs - prev.endMs else 0L
+            if (prev != null && (gap > gapMs || sb.length > maxChars)) flush()
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(cue.text)
+            bucket.add(cue)
+        }
+        flush()
+        return out
+    }
+
+    /** Index of the cue that contains [positionMs], or -1 before the first line. */
+    fun activeIndex(cues: List<Cue>, positionMs: Long): Int {
+        if (cues.isEmpty()) return -1
+        var lo = 0
+        var hi = cues.size - 1
+        var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) / 2
+            if (cues[mid].startMs <= positionMs) {
+                ans = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return ans
+    }
+}

@@ -1,0 +1,257 @@
+package com.dwip.podbox.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dwip.podbox.AppState
+
+@Composable
+fun SettingsScreen(
+    app: AppState,
+    onBack: () -> Unit,
+) {
+    var endpoint by remember { mutableStateOf(app.store.transcribeEndpoint ?: "") }
+    var captions by remember { mutableStateOf(app.store.captionsEnabled) }
+    var name by remember { mutableStateOf(app.userName) }
+    var savedFlash by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 60.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Palette.text,
+                    )
+                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Palette.text,
+                )
+            }
+        }
+
+        item {
+            SettingsCard(title = "Your profile") {
+                Text(
+                    text = "Name",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Palette.card)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                ) {
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { name = it.take(24) },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = Palette.text, fontSize = 16.sp),
+                        cursorBrush = SolidColor(Palette.primary),
+                        singleLine = true,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                PillButton(text = if (savedFlash) "Saved" else "Save name") {
+                    app.updateName(name.trim().ifBlank { "Listener" })
+                    savedFlash = true
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "Subtitles & transcript") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Captions over the artwork",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Palette.text,
+                        )
+                        Text(
+                            text = "Show the spoken line while the episode plays.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.textDim,
+                        )
+                    }
+                    Switch(
+                        checked = captions,
+                        onCheckedChange = {
+                            captions = it
+                            app.store.captionsEnabled = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.onPrimary,
+                            checkedTrackColor = Palette.primary,
+                            uncheckedThumbColor = Palette.textDim,
+                            uncheckedTrackColor = Palette.muted,
+                        ),
+                    )
+                }
+
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    text = "Transcribe endpoint (optional)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.text,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "PodBox reads transcripts published in the podcast feed for free. If an episode has none, it can ask a service you host to make one. Point this at your Cloudflare Worker (see server/ in the repo).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Palette.card)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                ) {
+                    BasicTextField(
+                        value = endpoint,
+                        onValueChange = { endpoint = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Palette.primary),
+                        singleLine = true,
+                        decorationBox = { inner ->
+                            if (endpoint.isEmpty()) {
+                                Text(
+                                    text = "https://your-worker.workers.dev",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Palette.textFaint,
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                PillButton(text = if (savedFlash) "Saved" else "Save endpoint") {
+                    app.store.transcribeEndpoint = endpoint
+                    savedFlash = true
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "About") {
+                Text(
+                    text = "PodBox 1.0.0",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.text,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "A free, open-source podcast player. MIT licensed. No accounts, no ads, no subscriptions — playback, subtitles and transcripts are all yours.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Podcast search and artwork come from Apple's public iTunes Search API. Transcripts come from the podcast's own RSS feed, or from a transcribe endpoint you run yourself.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textFaint,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.textDim,
+            letterSpacing = 1.4.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Palette.surface)
+                .padding(18.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.primary)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = Palette.onPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}

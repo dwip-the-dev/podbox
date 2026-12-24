@@ -1,0 +1,228 @@
+package com.dwip.podbox
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import com.dwip.podbox.ui.DiscoverScreen
+import com.dwip.podbox.ui.HomeScreen
+import com.dwip.podbox.ui.LibraryScreen
+import com.dwip.podbox.ui.MiniPlayer
+import com.dwip.podbox.ui.OnboardingScreen
+import com.dwip.podbox.ui.Palette
+import com.dwip.podbox.ui.PlayerScreen
+import com.dwip.podbox.ui.PodBoxBottomBar
+import com.dwip.podbox.ui.PodBoxTab
+import com.dwip.podbox.ui.PodBoxTheme
+import com.dwip.podbox.ui.PodcastDetailScreen
+import com.dwip.podbox.ui.SearchScreen
+import com.dwip.podbox.ui.SettingsScreen
+import com.dwip.podbox.ui.SleepScreen
+
+class MainActivity : ComponentActivity() {
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val appState = AppState(applicationContext)
+
+        setContent {
+            PodBoxTheme {
+                PodBoxRoot(appState)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodBoxRoot(app: AppState) {
+    LaunchedEffect(Unit) { app.start() }
+
+    if (!app.onboarded) {
+        OnboardingScreen(app = app, onDone = { })
+        return
+    }
+
+    var tab by remember { mutableStateOf(PodBoxTab.Home) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showDetail by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showPlayer || showSettings || showDetail) {
+        when {
+            showPlayer -> showPlayer = false
+            showSettings -> showSettings = false
+            showDetail -> showDetail = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Palette.background)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) togetherWith fadeOut(tween(160)))
+                    },
+                    label = "tab",
+                ) { selected ->
+                    when (selected) {
+                        PodBoxTab.Home -> HomeScreen(
+                            app = app,
+                            onOpenPlayer = { showPlayer = true },
+                            onOpenPodcast = { podcast ->
+                                app.openPodcast(podcast)
+                                showDetail = true
+                            },
+                            onOpenSettings = { showSettings = true },
+                            onGoSearch = { tab = PodBoxTab.Search },
+                        )
+                        PodBoxTab.Discover -> DiscoverScreen(
+                            app = app,
+                            onOpenPodcast = { podcast ->
+                                app.openPodcast(podcast)
+                                showDetail = true
+                            },
+                        )
+                        PodBoxTab.Sleep -> SleepScreen(app = app)
+                        PodBoxTab.Search -> SearchScreen(
+                            app = app,
+                            onOpenPodcast = { podcast ->
+                                app.openPodcast(podcast)
+                                showDetail = true
+                            },
+                        )
+                        PodBoxTab.Library -> LibraryScreen(
+                            app = app,
+                            onOpenPodcast = { podcast ->
+                                app.openPodcast(podcast)
+                                showDetail = true
+                            },
+                            onOpenPlayer = { showPlayer = true },
+                        )
+                    }
+                }
+            }
+
+            if (!showDetail) {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    Column(modifier = Modifier.navigationBarsPadding()) {
+                        MiniPlayer(onOpen = { showPlayer = true })
+                        PodBoxBottomBar(
+                            current = tab,
+                            onSelect = { tab = it },
+                        )
+                    }
+                }
+            }
+        }
+
+        // ----------------------------------------------------------- podcast detail
+        AnimatedVisibility(
+            visible = showDetail,
+            enter = slideInVertically(tween(320)) { it / 3 } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(260)) { it / 3 } + fadeOut(tween(200)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Palette.background)
+            ) {
+                Column(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                    PodcastDetailScreen(
+                        app = app,
+                        onBack = { showDetail = false },
+                        onOpenPlayer = { showPlayer = true },
+                    )
+                }
+            }
+        }
+
+        // ----------------------------------------------------------- now playing
+        AnimatedVisibility(
+            visible = showPlayer,
+            enter = slideInVertically(tween(340)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(300)) { it } + fadeOut(tween(180)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Palette.background)
+            ) {
+                Column(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                    PlayerScreen(app = app, onClose = { showPlayer = false })
+                }
+            }
+        }
+
+        // ----------------------------------------------------------- settings
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInVertically(tween(300)) { it / 4 } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(240)) { it / 4 } + fadeOut(tween(180)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Palette.background)
+            ) {
+                Column(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                    SettingsScreen(app = app, onBack = { showSettings = false })
+                }
+            }
+        }
+    }
+}

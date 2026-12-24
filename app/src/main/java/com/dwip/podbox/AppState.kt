@@ -1,0 +1,301 @@
+package com.dwip.podbox
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.dwip.podbox.data.Cue
+import com.dwip.podbox.data.Episode
+import com.dwip.podbox.data.Itunes
+import com.dwip.podbox.data.Podcast
+import com.dwip.podbox.data.Rss
+import com.dwip.podbox.data.Store
+import com.dwip.podbox.data.Transcripts
+import com.dwip.podbox.play.PlayerHub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * App-wide state holder. Small on purpose: Compose state plus a coroutine scope, no DI framework,
+ * so the whole data flow is readable in one file.
+ */
+class AppState(context: Context) {
+
+    private val appContext: Context = context.applicationContext
+    val store = Store(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val feedCache = mutableMapOf<String, Rss.Feed>()
+    private val transcriptCache = mutableMapOf<String, List<Cue>>()
+
+    // ------------------------------------------------------------- local profile
+
+    var userName by mutableStateOf(store.userName ?: "Listener")
+        private set
+
+    var onboarded by mutableStateOf(store.onboarded)
+        private set
+
+    var interests by mutableStateOf(store.interests)
+        private set
+
+    fun updateName(name: String) {
+        store.userName = name
+        userName = name
+    }
+
+    fun finishOnboarding(name: String, picked: List<String>) {
+        store.userName = name
+        store.interests = picked
+        store.onboarded = true
+        userName = name
+        interests = picked
+        onboarded = true
+        loadDiscover(force = true)
+    }
+
+    // ------------------------------------------------------------- subscriptions
+
+    var subscriptions by mutableStateOf(store.subscriptions())
+        private set
+
+    var latestEpisodes by mutableStateOf<List<Episode>>(emptyList())
+        private set
+
+    var feedLoading by mutableStateOf(false)
+        private set
+
+    // ------------------------------------------------------------- discover
+
+    var discover by mutableStateOf<Map<String, List<Podcast>>>(emptyMap())
+        private set
+
+    var discoverLoading by mutableStateOf(false)
+        private set
+
+    // ------------------------------------------------------------- search
+
+    var searchQuery by mutableStateOf("")
+        private set
+
+    var searchResults by mutableStateOf<List<Podcast>>(emptyList())
+        private set
+
+    var searching by mutableStateOf(false)
+        private set
+
+    // ------------------------------------------------------------- podcast detail
+
+    var detailPodcast by mutableStateOf<Podcast?>(null)
+        private set
+
+    var detailEpisodes by mutableStateOf<List<Episode>>(emptyList())
+        private set
+
+    var detailLoading by mutableStateOf(false)
+        private set
+
+    // ------------------------------------------------------------- transcript
+
+    var transcriptEpisode by mutableStateOf<Episode?>(null)
+        private set
+
+    var transcriptCues by mutableStateOf<List<Cue>>(emptyList())
+        private set
+
+    var transcriptParagraphs by mutableStateOf<List<Transcripts.Paragraph>>(emptyList())
+        private set
+
+    var transcriptLoading by mutableStateOf(false)
+        private set
+
+    var transcriptMessage by mutableStateOf<String?>(null)
+        private set
+
+    // ------------------------------------------------------------- queue / favourites
+
+    var queue by mutableStateOf(store.queue())
+        private set
+
+    var favourites by mutableStateOf(store.favourites())
+        private set
+
+    // ------------------------------------------------------------- actions
+
+    fun start() {
+        PlayerHub.init(appContext, store)
+        PlayerHub.onFinished = { playNextFromQueue() }
+        refreshSubscriptions()
+        if (discover.isEmpty()) loadDiscover()
+    }
+
+    fun refreshSubscriptions() {
+        scope.launch {
+            feedLoading = true
+            val subs = subscriptions
+            val episodes = mutableListOf<Episode>()
+            withContext(Dispatchers.IO) {
+                subs.forEach { podcast ->
+                    val feed = feedCache[podcast.feedUrl] ?: run {
+                        val xml = com.dwip.podbox.data.Net.getText(podcast.feedUrl)
+                        val parsed = xml?.let { Rss.parse(it, podcast.feedUrl) }
+                        if (parsed != null) feedCache[podcast.feedUrl] = parsed
+                        parsed
+                    }
+                    if (feed != null) {
+                        synchronized(episodes) { episodes.addAll(feed.episodes.take(4)) }
+                    }
+                }
+            }
+            latestEpisodes = episodes.sortedByDescending { it.pubDate }.take(60)
+            feedLoading = false
+        }
+    }
+
+    fun subscribe(podcast: Podcast) {
+        subscriptions = store.subscribe(podcast)
+        refreshSubscriptions()
+    }
+
+    fun unsubscribe(podcast: Podcast) {
+        subscriptions = store.unsubscribe(podcast)
+        refreshSubscriptions()
+    }
+
+    fun isSubscribed(feedUrl: String): Boolean = subscriptions.any { it.feedUrl == feedUrl }
+
+    fun loadDiscover(force: Boolean = false) {
+        if (discoverLoading) return
+        if (!force && discover.isNotEmpty()) return
+        scope.launch {
+            discoverLoading = true
+            val result = withContext(Dispatchers.IO) {
+                val map = mutableMapOf<String, List<Podcast>>()
+                val picks = if (interests.isNotEmpty()) interests.take(6)
+                else listOf("Technology", "True Crime", "Comedy", "News", "Science", "History")
+                picks.forEach { genre ->
+                    val list = Itunes.popular(genre, 12)
+                    if (list.isNotEmpty()) map[genre] = list
+                }
+                map
+            }
+            if (result.isNotEmpty()) discover = result
+            discoverLoading = false
+        }
+    }
+
+    fun setSearchQuery(query: String) {
+        searchQuery = query
+    }
+
+    fun runSearch() {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            searchResults = emptyList()
+            return
+        }
+        scope.launch {
+            searching = true
+            val result = withContext(Dispatchers.IO) { Itunes.search(q, 40) }
+            searchResults = result
+            searching = false
+        }
+    }
+
+    fun openPodcast(podcast: Podcast) {
+        detailPodcast = podcast
+        detailEpisodes = emptyList()
+        detailLoading = true
+        scope.launch {
+            val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl) }
+            detailEpisodes = feed?.episodes ?: emptyList()
+            detailLoading = false
+        }
+    }
+
+    private suspend fun loadFeed(feedUrl: String): Rss.Feed? {
+        feedCache[feedUrl]?.let { return it }
+        val xml = com.dwip.podbox.data.Net.getText(feedUrl) ?: return null
+        val parsed = Rss.parse(xml, feedUrl) ?: return null
+        feedCache[feedUrl] = parsed
+        return parsed
+    }
+
+    // ------------------------------------------------------------- transcript
+
+    fun loadTranscript(episode: Episode) {
+        if (transcriptEpisode?.id == episode.id && transcriptCues.isNotEmpty()) return
+        transcriptEpisode = episode
+        transcriptCues = emptyList()
+        transcriptParagraphs = emptyList()
+        transcriptMessage = null
+        transcriptLoading = true
+
+        scope.launch {
+            val cached = transcriptCache[episode.id]
+            val cues = if (cached != null) {
+                cached
+            } else {
+                withContext(Dispatchers.IO) {
+                    Transcripts.load(episode, store.transcribeEndpoint)
+                }.also { if (it.isNotEmpty()) transcriptCache[episode.id] = it }
+            }
+            transcriptCues = cues
+            transcriptParagraphs = Transcripts.paragraphs(cues)
+            transcriptMessage = when {
+                cues.isNotEmpty() -> null
+                episode.transcripts.isEmpty() ->
+                    "This episode has no published transcript yet. Add a transcribe endpoint in Settings to generate one."
+                else -> "The transcript link in this feed did not return any captions."
+            }
+            transcriptLoading = false
+        }
+    }
+
+    // ------------------------------------------------------------- playback helpers
+
+    fun play(episode: Episode) {
+        PlayerHub.play(episode)
+        store.saveLastEpisode(episode)
+    }
+
+    fun addToQueue(episode: Episode) {
+        val updated = queue.toMutableList()
+        updated.add(episode)
+        queue = updated
+        store.saveQueue(updated)
+    }
+
+    fun removeFromQueue(episode: Episode) {
+        val updated = queue.filterNot { it.id == episode.id }
+        queue = updated
+        store.saveQueue(updated)
+    }
+
+    fun playNextFromQueue() {
+        val next = queue.firstOrNull()
+        if (next != null) {
+            removeFromQueue(next)
+            play(next)
+        }
+    }
+
+    fun toggleFavourite(episode: Episode) {
+        store.toggleFavourite(episode.id)
+        favourites = store.favourites()
+    }
+
+    fun isFavourite(episodeId: String): Boolean = favourites.contains(episodeId)
+
+    // ------------------------------------------------------------- memories
+
+    var searchTarget: Episode? by mutableStateOf(null)
+
+    /** Called when opening the player straight from a transcript search hit. */
+    fun rememberTranscriptEpisode(episode: Episode) {
+        transcriptEpisode = episode
+    }
+
+}

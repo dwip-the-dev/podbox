@@ -1,0 +1,240 @@
+package com.dwip.podbox.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.dwip.podbox.AppState
+import com.dwip.podbox.data.Podcast
+import com.dwip.podbox.play.PlayerHub
+
+@Composable
+fun LibraryScreen(
+    app: AppState,
+    onOpenPodcast: (Podcast) -> Unit,
+    onOpenPlayer: () -> Unit,
+) {
+    val playerUi by PlayerHub.ui.collectAsState()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 140.dp),
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Library",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Palette.text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GradientAvatar(letter = app.userName)
+                }
+                Spacer(Modifier.height(18.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatCard(
+                        icon = Icons.Rounded.QueueMusic,
+                        value = "${app.queue.size}",
+                        label = "Queue",
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        icon = Icons.Rounded.Favorite,
+                        value = "${app.favourites.size}",
+                        label = "Favourites",
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        icon = Icons.Rounded.Subscriptions,
+                        value = "${app.subscriptions.size}",
+                        label = "Podcasts",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        if (playerUi.episode != null) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Recently played",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(listOfNotNull(playerUi.episode)) { ep ->
+                            Column(
+                                modifier = Modifier
+                                    .width(120.dp)
+                                    .clickable(onClick = onOpenPlayer),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(120.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Palette.cardHigh)
+                                ) {
+                                    if (!ep.podcastArtwork.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = ep.podcastArtwork,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(120.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = ep.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Palette.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = ep.podcastTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Palette.textDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+
+        if (app.subscriptions.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Your podcasts",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(app.subscriptions, key = { it.feedUrl }) { podcast ->
+                            PodcastTile(
+                                podcast = podcast,
+                                onClick = { onOpenPodcast(podcast) },
+                                tileSize = 116,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+
+        if (app.queue.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Up next",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            items(app.queue, key = { it.id }) { ep ->
+                EpisodeRow(
+                    episode = ep,
+                    progressMs = 0L,
+                    onPlay = { app.play(ep); onOpenPlayer() },
+                    onClick = { app.play(ep); onOpenPlayer() },
+                    onQueue = { app.removeFromQueue(ep) },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
+
+        if (app.subscriptions.isEmpty() && app.queue.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    title = "Your library is empty",
+                    body = "Follow podcasts from Search or Discover and they will live here.",
+                    actionLabel = "Browse Discover",
+                    onAction = {},
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(
+    icon: ImageVector,
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Palette.card)
+            .padding(vertical = 14.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Palette.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineSmall,
+            color = Palette.text,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Palette.textDim,
+        )
+    }
+}

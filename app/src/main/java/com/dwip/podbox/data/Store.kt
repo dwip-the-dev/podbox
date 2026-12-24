@@ -1,0 +1,193 @@
+package com.dwip.podbox.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Everything the app remembers between launches: subscriptions, playback progress, favourites,
+ * the last played episode and the optional self-hosted transcribe endpoint.
+ */
+class Store(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("podbox_store", Context.MODE_PRIVATE)
+
+    // -------------------------------------------------------------- subscriptions
+
+    fun subscriptions(): List<Podcast> {
+        val raw = prefs.getString(KEY_SUBS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { Podcast.fromJson(it) }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveSubscriptions(list: List<Podcast>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_SUBS, arr.toString()).apply()
+    }
+
+    fun subscribe(podcast: Podcast): List<Podcast> {
+        val current = subscriptions().toMutableList()
+        if (current.none { it.feedUrl == podcast.feedUrl }) {
+            current.add(0, podcast)
+            saveSubscriptions(current)
+        }
+        return current
+    }
+
+    fun unsubscribe(podcast: Podcast): List<Podcast> {
+        val current = subscriptions().filterNot { it.feedUrl == podcast.feedUrl }
+        saveSubscriptions(current)
+        return current
+    }
+
+    fun isSubscribed(feedUrl: String): Boolean = subscriptions().any { it.feedUrl == feedUrl }
+
+    // -------------------------------------------------------------- progress
+
+    fun progressFor(episodeId: String): Long = prefs.getLong("progress_$episodeId", 0L)
+
+    fun setProgress(episodeId: String, ms: Long) {
+        prefs.edit().putLong("progress_$episodeId", ms).apply()
+    }
+
+    // -------------------------------------------------------------- favourites
+
+    fun favourites(): Set<String> {
+        val raw = prefs.getString(KEY_FAVS, null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
+    private fun saveFavourites(ids: Set<String>) {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_FAVS, arr.toString()).apply()
+    }
+
+    fun isFavourite(episodeId: String): Boolean = favourites().contains(episodeId)
+
+    fun toggleFavourite(episodeId: String): Boolean {
+        val current = favourites().toMutableSet()
+        val added = if (current.contains(episodeId)) {
+            current.remove(episodeId); false
+        } else {
+            current.add(episodeId); true
+        }
+        saveFavourites(current)
+        return added
+    }
+
+    // -------------------------------------------------------------- last played
+
+    fun lastEpisode(): Episode? {
+        val raw = prefs.getString(KEY_LAST_EPISODE, null) ?: return null
+        return try {
+            Episode.fromJson(JSONObject(raw))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun saveLastEpisode(episode: Episode?) {
+        if (episode == null) {
+            prefs.edit().remove(KEY_LAST_EPISODE).apply()
+        } else {
+            prefs.edit().putString(KEY_LAST_EPISODE, episode.toJson().toString()).apply()
+        }
+    }
+
+    // -------------------------------------------------------------- queue
+
+    fun queue(): List<Episode> {
+        val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { Episode.fromJson(it) }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveQueue(list: List<Episode>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_QUEUE, arr.toString()).apply()
+    }
+
+    // -------------------------------------------------------------- settings
+
+    var transcribeEndpoint: String?
+        get() = prefs.getString(KEY_TRANSCRIBE, null)?.ifBlank { null }
+        set(value) {
+            prefs.edit().putString(KEY_TRANSCRIBE, value?.trim() ?: "").apply()
+        }
+
+    var captionsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CC, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CC, value).apply()
+        }
+
+    var sleepTimerMinutes: Int
+        get() = prefs.getInt(KEY_SLEEP, 0)
+        set(value) {
+            prefs.edit().putInt(KEY_SLEEP, value).apply()
+        }
+
+    var playbackSpeed: Float
+        get() = prefs.getFloat(KEY_SPEED, 1f)
+        set(value) {
+            prefs.edit().putFloat(KEY_SPEED, value).apply()
+        }
+
+    // -------------------------------------------------------------- local profile
+
+    var userName: String?
+        get() = prefs.getString(KEY_USER_NAME, null)?.ifBlank { null }
+        set(value) {
+            prefs.edit().putString(KEY_USER_NAME, value?.trim() ?: "").apply()
+        }
+
+    var onboarded: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
+        }
+
+    var interests: List<String>
+        get() = prefs.getString(KEY_INTERESTS, null)
+            ?.split("|")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+        set(value) {
+            prefs.edit().putString(KEY_INTERESTS, value.joinToString("|")).apply()
+        }
+
+    companion object {
+        private const val KEY_SUBS = "subscriptions"
+        private const val KEY_FAVS = "favourites"
+        private const val KEY_LAST_EPISODE = "last_episode"
+        private const val KEY_QUEUE = "queue"
+        private const val KEY_TRANSCRIBE = "transcribe_endpoint"
+        private const val KEY_CC = "captions_enabled"
+        private const val KEY_SLEEP = "sleep_timer_minutes"
+        private const val KEY_SPEED = "playback_speed"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_ONBOARDED = "onboarded"
+        private const val KEY_INTERESTS = "interests"
+    }
+}

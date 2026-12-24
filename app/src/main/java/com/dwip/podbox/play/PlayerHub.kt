@@ -1,0 +1,230 @@
+package com.dwip.podbox.play
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.dwip.podbox.data.Episode
+import com.dwip.podbox.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** Everything the UI needs to draw the player and the synced transcript. */
+data class PlayerUi(
+    val episode: Episode? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1f,
+    val sleepEndsAtMs: Long = 0L,
+)
+
+/**
+ * Single place that owns the media connection. The UI only ever talks to this object, so the
+ * player keeps running while screens come and go.
+ */
+object PlayerHub {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val _ui = MutableStateFlow(PlayerUi())
+    val ui: StateFlow<PlayerUi> = _ui
+
+    private var controller: MediaController? = null
+    private var store: Store? = null
+    private var ticker: Job? = null
+    private var sleepJob: Job? = null
+
+    /** Optional hook so the app can react when the queue finishes an episode. */
+    var onFinished: (() -> Unit)? = null
+
+    fun init(context: Context, store: Store) {
+        if (controller != null) return
+        this.store = store
+
+        val appContext = context.applicationContext
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token).buildAsync()
+        future.addListener(
+            {
+                try {
+                    controller = future.get().also { c ->
+                        c.addListener(object : Player.Listener {
+                            override fun onPlaybackStateChanged(playbackState: Int) {
+                                if (playbackState == Player.STATE_ENDED) {
+                                    onFinished?.invoke()
+                                    onEpisodeEnded()
+                                }
+                                push()
+                            }
+
+                            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                push()
+                            }
+
+                            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                                push()
+                            }
+                        })
+                        val savedSpeed = this.store?.playbackSpeed ?: 1f
+                        c.setPlaybackSpeed(savedSpeed)
+                        _ui.value = _ui.value.copy(speed = savedSpeed)
+                    }
+                } catch (_: Throwable) {
+                }
+                startTicker()
+            },
+            ContextCompat.getMainExecutor(appContext),
+        )
+    }
+
+    private fun startTicker() {
+        if (ticker == null) {
+            ticker = scope.launch {
+                while (true) {
+                    push()
+                    delay(150)
+                }
+            }
+        }
+    }
+
+    private fun push() {
+        val c = controller ?: return
+        val current = _ui.value
+        val duration = c.duration.takeIf { it > 0 && it != androidx.media3.common.C.TIME_UNSET }
+            ?: current.episode?.durationSec?.times(1000)
+            ?: 0L
+        val next = current.copy(
+            isPlaying = c.isPlaying,
+            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            positionMs = c.currentPosition.coerceAtLeast(0L),
+            durationMs = duration,
+        )
+        if (next != current) _ui.value = next
+    }
+
+    // ------------------------------------------------------------- transport
+
+    fun play(episode: Episode) {
+        val c = controller ?: return
+        val previous = _ui.value.episode
+        if (previous?.id == episode.id) {
+            toggle()
+            return
+        }
+        saveProgress()
+        _ui.value = _ui.value.copy(
+            episode = episode,
+            positionMs = 0L,
+            durationMs = episode.durationSec * 1000,
+            isBuffering = true,
+        )
+        c.setMediaItem(MediaItem.fromUri(episode.audioUrl))
+        c.prepare()
+        val resumeAt = store?.progressFor(episode.id) ?: 0L
+        if (resumeAt > 5_000) c.seekTo(resumeAt)
+        c.play()
+        store?.saveLastEpisode(episode)
+        push()
+    }
+
+    fun toggle() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else c.play()
+        push()
+    }
+
+    fun pause() {
+        controller?.pause()
+        push()
+    }
+
+    fun seekTo(ms: Long) {
+        val c = controller ?: return
+        c.seekTo(ms.coerceAtLeast(0L))
+        _ui.value = _ui.value.copy(positionMs = ms.coerceAtLeast(0L))
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val c = controller ?: return
+        val target = (c.currentPosition + deltaMs).coerceAtLeast(0L)
+        c.seekTo(target)
+        _ui.value = _ui.value.copy(positionMs = target)
+    }
+
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
+        store?.playbackSpeed = speed
+        _ui.value = _ui.value.copy(speed = speed)
+    }
+
+    fun stop() {
+        controller?.stop()
+        saveProgress()
+        controller?.clearMediaItems()
+        _ui.value = _ui.value.copy(episode = null, isPlaying = false, positionMs = 0L, durationMs = 0L)
+    }
+
+    fun saveProgress() {
+        val ep = _ui.value.episode ?: return
+        val pos = _ui.value.positionMs
+        if (pos > 0) store?.setProgress(ep.id, pos)
+    }
+
+    private fun onEpisodeEnded() {
+        val ep = _ui.value.episode ?: return
+        store?.setProgress(ep.id, 0L)
+    }
+
+    // ------------------------------------------------------------- sleep timer
+
+    fun startSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
+            return
+        }
+        val endsAt = System.currentTimeMillis() + minutes * 60_000L
+        _ui.value = _ui.value.copy(sleepEndsAtMs = endsAt)
+        sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            // Gentle fade before stopping so it does not jolt the listener awake.
+            val c = controller
+            if (c != null && c.isPlaying) {
+                val base = _ui.value.speed
+                for (step in 10 downTo 0) {
+                    try {
+                        c.volume = step / 10f
+                    } catch (_: Throwable) {
+                    }
+                    delay(400)
+                }
+                c.pause()
+                c.volume = 1f
+                c.setPlaybackSpeed(base)
+            }
+            _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        sleepJob = null
+        _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
+    }
+
+    fun sleepRemainingMs(): Long {
+        val ends = _ui.value.sleepEndsAtMs
+        return if (ends <= 0L) 0L else (ends - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+}

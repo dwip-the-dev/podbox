@@ -1,0 +1,75 @@
+# PodBox
+
+A free, open-source Android podcast player with **time-synced subtitles**. No accounts, no
+subscriptions, no ads — the whole app is MIT licensed.
+
+The subtitle feature works offline-first: if a podcast publishes a transcript in its RSS feed
+(Podcasting 2.0 `<podcast:transcript>`), PodBox reads it for free. If it does not, you can point
+PodBox at a transcribe endpoint you host yourself (a Cloudflare Worker is included).
+
+## What is in the app
+
+- **Home** — today's date, continue listening, your podcasts, new episodes with filters.
+- **Discover** — genre shelves pulled from Apple's public podcast directory (no key).
+- **Search** — podcast search, follow/unfollow.
+- **Sleep** — sleep timer with a gentle fade-out, playback speed, now playing.
+- **Library** — queue, favourites, subscriptions, recently played.
+- **Now Playing** — artwork, a real seek bar, ±10/30s, speed, sleep timer, and a bottom sheet
+  with **Transcript**, **Queue** and **Show notes**.
+- **Transcript** — time-synced to the playhead: the current paragraph is highlighted and the list
+  scrolls with the audio. Tap any line to jump there.
+- **CC overlay** — the spoken line is drawn over the artwork while captions are enabled.
+- **Onboarding** — a local profile (name + interests) stored only on the device.
+
+## How the subtitles stay in sync
+
+1. The episode's RSS item is parsed for `<podcast:transcript url="…" type="text/vtt">`.
+2. VTT, SRT and Podcasting 2.0 JSON transcripts are parsed into `Cue(startMs, endMs, text)`.
+3. A 150 ms ticker reads the Media3 player position; the transcript looks up the active cue by
+   binary search and highlights / auto-scrolls to it. Tapping a line seeks the player.
+
+## Running the transcribe worker (optional)
+
+Only needed for episodes with no published transcript.
+
+```bash
+cd server
+npm install -g wrangler
+wrangler login
+# create a wrangler.toml with an AI binding:
+#   name = "podbox-transcribe"
+#   main = "transcribe-worker.js"
+#   compatibility_date = "2025-01-01"
+#   [ai]
+#   binding = "AI"
+wrangler deploy
+```
+
+Then in PodBox → Settings → *Transcribe endpoint*, paste `https://<your-worker>.workers.dev`.
+
+Workers AI has a free daily allowance; a very long episode may exceed a single request limit
+(the worker returns 413 in that case).
+
+## Build
+
+The APK is built by GitHub Actions on every push to `main`:
+
+- **Actions → Android CI → latest run → Artifacts → `podbox-debug` / `podbox-release`**
+
+Locally (needs JDK 17 and an Android SDK with platform 36):
+
+```bash
+gradle :app:assembleDebug
+```
+
+Package: `com.dwip.podbox` · minSdk 26 · targetSdk 36
+
+## Stack
+
+Kotlin, Jetpack Compose (Material 3), Media3 ExoPlayer + MediaSessionService for background
+playback and notifications, Coil for artwork. No DI framework, no network library, no database —
+the whole data flow lives in `AppState.kt` and `data/Store.kt`.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

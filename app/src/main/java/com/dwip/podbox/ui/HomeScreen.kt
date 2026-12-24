@@ -1,0 +1,387 @@
+package com.dwip.podbox.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.dwip.podbox.AppState
+import com.dwip.podbox.data.Episode
+import com.dwip.podbox.play.PlayerHub
+
+@Composable
+fun HomeScreen(
+    app: AppState,
+    onOpenPlayer: () -> Unit,
+    onOpenPodcast: (com.dwip.podbox.data.Podcast) -> Unit,
+    onOpenSettings: () -> Unit,
+    onGoSearch: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    var filter by remember { mutableStateOf("All") }
+    val playerUi by PlayerHub.ui.collectAsState()
+
+    val episodes = app.latestEpisodes
+    val filtered = remember(episodes, filter) {
+        when (filter) {
+            "New" -> episodes.filter { it.pubDate > System.currentTimeMillis() - 7 * 86_400_000L }
+            "In progress" -> episodes.filter { app.store.progressFor(it.id) > 0 }
+            "Not played" -> episodes.filter { app.store.progressFor(it.id) == 0L }
+            else -> episodes
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 140.dp),
+    ) {
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formatDayHeader(),
+                            style = TextStyles.labelLarge,
+                            color = Palette.textDim,
+                            letterSpacing = 1.4.sp,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Today",
+                            style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
+                            color = Palette.text,
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = Palette.textDim,
+                        )
+                    }
+                    GradientAvatar(letter = app.userName)
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+
+        // ------------------------------------------------------ continue listening
+        val continueEpisodes = remember(episodes, playerUi.episode) {
+            val fromSubs = episodes.filter { app.store.progressFor(it.id) > 0 }
+            val last = playerUi.episode ?: app.store.lastEpisode()
+            val combined = mutableListOf<Episode>()
+            if (last != null) combined.add(last)
+            combined.addAll(fromSubs.filter { it.id != last?.id })
+            combined.take(8)
+        }
+
+        if (continueEpisodes.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Continue listening",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(continueEpisodes, key = { it.id }) { ep ->
+                            ContinueCard(
+                                episode = ep,
+                                progressMs = playerUi.positionMs.takeIf { playerUi.episode?.id == ep.id }
+                                    ?: app.store.progressFor(ep.id),
+                                isPlaying = playerUi.episode?.id == ep.id && playerUi.isPlaying,
+                                onClick = { app.play(ep); onOpenPlayer() },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+
+        // ------------------------------------------------------ your podcasts
+        if (app.subscriptions.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Your podcasts",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        actionLabel = "All",
+                    ) {
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(app.subscriptions, key = { it.feedUrl }) { podcast ->
+                            PodcastTile(
+                                podcast = podcast,
+                                onClick = { onOpenPodcast(podcast) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        } else {
+            item {
+                EmptyStateCard(
+                    title = "Nothing here yet",
+                    body = "Follow a few podcasts and their newest episodes show up right here.",
+                    actionLabel = "Find podcasts",
+                    onAction = onGoSearch,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        // ------------------------------------------------------ new episodes
+        item {
+            Column {
+                SectionHeader(
+                    title = "New episodes",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(listOf("All", "New", "In progress", "Not played")) { label ->
+                        Chip(
+                            label = label,
+                            selected = filter == label,
+                            onClick = { filter = label },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        if (app.feedLoading && episodes.isEmpty()) {
+            items(4) {
+                ShimmerBox(
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .fillMaxWidth()
+                        .height(88.dp),
+                    radius = 16,
+                )
+            }
+        }
+
+        if (filtered.isNotEmpty()) {
+            items(filtered, key = { it.id }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    progressMs = if (playerUi.episode?.id == episode.id) playerUi.positionMs
+                    else app.store.progressFor(episode.id),
+                    onPlay = { app.play(episode); onOpenPlayer() },
+                    onClick = { app.play(episode); onOpenPlayer() },
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        } else if (episodes.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Nothing matches this filter.",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    color = Palette.textDim,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(
+    episode: Episode,
+    progressMs: Long,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+) {
+    val durationMs = (episode.durationSec * 1000).coerceAtLeast(1L)
+    val fraction = (progressMs / durationMs.toFloat()).coerceIn(0f, 1f)
+    Column(
+        modifier = Modifier
+            .width(268.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Palette.card)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(66.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.cardHigh)
+            ) {
+                if (!episode.podcastArtwork.isNullOrBlank()) {
+                    AsyncImage(
+                        model = episode.podcastArtwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(66.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = episode.podcastTitle.uppercase(),
+                    style = TextStyles.labelLarge,
+                    color = Palette.primary.copy(alpha = 0.85f),
+                    letterSpacing = 1.1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = episode.title,
+                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    color = Palette.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Palette.muted)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Palette.primary)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val remaining = ((durationMs - progressMs) / 1000).coerceAtLeast(0)
+            Text(
+                text = if (remaining > 0) "${formatDuration(remaining)} left" else "Finished",
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = Palette.textDim,
+            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Palette.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.PlayArrow,
+                    contentDescription = "Play",
+                    tint = Palette.onPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyStateCard(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Palette.primaryDim.copy(alpha = 0.55f), Palette.card)
+                )
+            )
+            .padding(20.dp),
+    ) {
+        Text(
+            text = title,
+            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+            color = Palette.text,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = body,
+            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            color = Palette.textDim,
+        )
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Palette.primary)
+                .clickable(onClick = onAction)
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = actionLabel,
+                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                color = Palette.onPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
