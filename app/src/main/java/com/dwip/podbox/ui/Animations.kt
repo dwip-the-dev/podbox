@@ -13,6 +13,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -40,22 +42,64 @@ import kotlin.math.sin
  * Springy press feedback that keeps the 120 Hz budget: only a graphicsLayer scale is animated,
  * so there is no relayout per frame.
  */
+/**
+ * iOS-style press feedback: a soft spring scale on touch. Pass [onLongClick] for combined taps.
+ * The interaction source is shared with the gesture detector so the scale actually responds.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.bouncyClickable(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    pressedScale: Float = 0.965f,
+    onLongClick: (() -> Unit)? = null,
+): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "pressScale",
+    )
+    val base = this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+    if (onLongClick != null) {
+        base.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        base.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        )
+    }
+}
+
 fun Modifier.pressScale(pressedScale: Float = 0.94f): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMedium,
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
         ),
         label = "pressScale",
     )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }
 
 /** Spring-based reveal used for lists so items glide in instead of popping. */

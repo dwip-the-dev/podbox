@@ -316,13 +316,16 @@ fun SettingsScreen(
                         val selected = accent == name
                         Box(
                             modifier = Modifier
+                                .bouncyClickable(
+                                    onClick = {
+                                        accent = name
+                                        app.store.accent = name
+                                        Palette.applyAccent(name)
+                                    },
+                                    pressedScale = 0.93f,
+                                )
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (selected) Palette.primary else Palette.card)
-                                .clickable {
-                                    accent = name
-                                    app.store.accent = name
-                                    Palette.applyAccent(name)
-                                }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
                             Text(
@@ -380,8 +383,7 @@ private fun SettingsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Palette.surface)
+                .glassSurface(radius = 22)
                 .padding(18.dp),
         ) {
             content()
@@ -393,9 +395,9 @@ private fun SettingsCard(
 private fun PillButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
+            .bouncyClickable(onClick = onClick, pressedScale = 0.94f)
             .clip(RoundedCornerShape(14.dp))
             .background(Palette.primary)
-            .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     ) {
         Text(

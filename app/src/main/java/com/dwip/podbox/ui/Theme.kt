@@ -17,11 +17,16 @@ import androidx.compose.ui.unit.sp
 
 /** PodBox palette: near-black canvas, lavender accent, soft charcoal cards. */
 object Palette {
-    val background = Color(0xFF08080D)
-    val surface = Color(0xFF12121A)
-    val card = Color(0xFF1A1A24)
-    val cardHigh = Color(0xFF262631)
-    val muted = Color(0xFF2B2B38)
+    val background = Color(0xFF07070C)
+    val backgroundTop = Color(0xFF0E0D1A)
+    val surface = Color(0xFF111119)
+    val card = Color(0xFF191922)
+    val cardHigh = Color(0xFF252531)
+    val muted = Color(0xFF2E2E3B)
+    val glassTop = Color(0xE61B1B27)
+    val glassBottom = Color(0xE6111119)
+    val glassBorder = Color(0x1FFFFFFF)
+    val separator = Color(0x14FFFFFF)
     var primary by androidx.compose.runtime.mutableStateOf(Color(0xFFB9A6F5))
         private set
     var primaryDeep by androidx.compose.runtime.mutableStateOf(Color(0xFF7A5CF0))
@@ -68,35 +73,38 @@ private val PodBoxColors = darkColorScheme(
 private val PodBoxType = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 34.sp,
-        lineHeight = 40.sp,
-        letterSpacing = (-0.6).sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.9).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp,
+        fontSize = 25.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.6).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 21.sp,
-        lineHeight = 27.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.4).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
-        lineHeight = 24.sp,
+        lineHeight = 23.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,

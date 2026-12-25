@@ -1,6 +1,7 @@
 package com.dwip.podbox.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,8 +107,9 @@ fun PodcastDetailScreen(
                     Box(
                         modifier = Modifier
                             .size(132.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(24.dp))
                             .background(Palette.cardHigh)
+                            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
                     ) {
                         if (!podcast.artwork.isNullOrBlank()) {
                             AsyncImage(
@@ -143,16 +145,19 @@ fun PodcastDetailScreen(
                             ConfettiBurst(trigger = followBurst, modifier = Modifier.size(180.dp))
                             Box(
                                 modifier = Modifier
+                                    .bouncyClickable(
+                                        onClick = {
+                                            if (subscribed) {
+                                                app.unsubscribe(podcast)
+                                            } else {
+                                                app.subscribe(podcast)
+                                                followBurst++
+                                            }
+                                        },
+                                        pressedScale = 0.93f,
+                                    )
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (subscribed) Palette.card else Palette.primary)
-                                    .clickable {
-                                        if (subscribed) {
-                                            app.unsubscribe(podcast)
-                                        } else {
-                                            app.subscribe(podcast)
-                                            followBurst++
-                                        }
-                                    }
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
                             ) {
                                 Text(
@@ -186,8 +191,7 @@ fun PodcastDetailScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Palette.card)
+                        .glassSurface(radius = 16)
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -285,9 +289,9 @@ fun PodcastDetailScreen(
                         Spacer(Modifier.height(12.dp))
                         Box(
                             modifier = Modifier
+                                .bouncyClickable(onClick = { app.openPodcast(podcast, force = true) }, pressedScale = 0.94f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Palette.primary)
-                                .clickable { app.openPodcast(podcast, force = true) }
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                         ) {
                             Text(

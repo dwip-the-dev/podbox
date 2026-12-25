@@ -11,6 +11,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -100,7 +103,11 @@ private fun PodBoxRoot(app: AppState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Palette.background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Palette.backgroundTop, Palette.background, Palette.background)
+                )
+            )
     ) {
         Column(
             modifier = Modifier
@@ -111,7 +118,8 @@ private fun PodBoxRoot(app: AppState) {
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        (fadeIn(tween(220)) togetherWith fadeOut(tween(160)))
+                        (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 24 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 24 })
                     },
                     label = "tab",
                 ) { selected ->
@@ -173,8 +181,8 @@ private fun PodBoxRoot(app: AppState) {
         // ----------------------------------------------------------- podcast detail
         AnimatedVisibility(
             visible = showDetail,
-            enter = slideInVertically(tween(320)) { it / 3 } + fadeIn(tween(240)),
-            exit = slideOutVertically(tween(260)) { it / 3 } + fadeOut(tween(200)),
+            enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn(tween(220)),
+            exit = slideOutVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)) { it / 3 } + fadeOut(tween(180)),
         ) {
             Box(
                 modifier = Modifier
@@ -194,8 +202,8 @@ private fun PodBoxRoot(app: AppState) {
         // ----------------------------------------------------------- now playing
         AnimatedVisibility(
             visible = showPlayer,
-            enter = slideInVertically(tween(340)) { it } + fadeIn(tween(200)),
-            exit = slideOutVertically(tween(300)) { it } + fadeOut(tween(180)),
+            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium)) { it } + fadeOut(tween(160)),
         ) {
             Box(
                 modifier = Modifier
@@ -211,8 +219,8 @@ private fun PodBoxRoot(app: AppState) {
         // ----------------------------------------------------------- settings
         AnimatedVisibility(
             visible = showSettings,
-            enter = slideInVertically(tween(300)) { it / 4 } + fadeIn(tween(220)),
-            exit = slideOutVertically(tween(240)) { it / 4 } + fadeOut(tween(180)),
+            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { it / 4 } + fadeIn(tween(200)),
+            exit = slideOutVertically(spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium)) { it / 4 } + fadeOut(tween(160)),
         ) {
             Box(
                 modifier = Modifier

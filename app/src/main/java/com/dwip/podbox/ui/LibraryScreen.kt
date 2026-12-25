@@ -247,9 +247,8 @@ private fun StatCard(
     val shown = animatedCounter(value)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Palette.card)
-            .padding(vertical = 14.dp, horizontal = 12.dp),
+            .glassSurface(radius = 20)
+            .padding(vertical = 15.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(

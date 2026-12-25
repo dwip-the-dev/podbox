@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -106,12 +107,16 @@ fun HomeScreen(
                             style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
                             color = Palette.text,
                         )
+                        Text(
+                            text = "Hello, ${app.userName}",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            color = Palette.primary.copy(alpha = 0.85f),
+                        )
                     }
                     GradientAvatar(
                         letter = app.userName,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenSettings),
+                        size = 42,
+                        modifier = Modifier.bouncyClickable(onClick = onOpenSettings, pressedScale = 0.92f),
                     )
                 }
                 Spacer(Modifier.height(20.dp))
@@ -257,12 +262,16 @@ private fun ContinueCard(
 ) {
     val durationMs = (episode.durationSec * 1000).coerceAtLeast(1L)
     val fraction = (progressMs / durationMs.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = androidx.compose.animation.core.tween(240),
+        label = "continueProgress",
+    )
     Column(
         modifier = Modifier
             .width(268.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Palette.card)
-            .clickable(onClick = onClick)
+            .glassSurface(radius = 22)
+            .bouncyClickable(onClick = onClick, pressedScale = 0.97f)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -311,7 +320,7 @@ private fun ContinueCard(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(fraction)
+                    .fillMaxWidth(animatedFraction)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(Palette.primary)
@@ -337,8 +346,8 @@ private fun ContinueCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play",
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
                     tint = Palette.onPrimary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -358,10 +367,10 @@ fun EmptyStateCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .glassSurface(radius = 24)
             .background(
                 Brush.linearGradient(
-                    listOf(Palette.primaryDim.copy(alpha = 0.55f), Palette.card)
+                    listOf(Palette.primaryDim.copy(alpha = 0.35f), Color.Transparent)
                 )
             )
             .padding(20.dp),
@@ -380,9 +389,9 @@ fun EmptyStateCard(
         Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
+                .bouncyClickable(onClick = onAction, pressedScale = 0.95f)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Palette.primary)
-                .clickable(onClick = onAction)
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
             Text(

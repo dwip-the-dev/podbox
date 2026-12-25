@@ -1,6 +1,7 @@
 package com.dwip.podbox.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,9 +115,9 @@ fun DiscoverScreen(
                     Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
+                            .bouncyClickable(onClick = { app.loadDiscover(force = true) }, pressedScale = 0.94f)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Palette.primary)
-                            .clickable { app.loadDiscover(force = true) }
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
@@ -136,13 +137,14 @@ private fun PromoCard() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF7A5CF0), Color(0xFF4B2FB0))
+                    listOf(Palette.primaryDeep, Color(0xFF3A238C))
                 )
             )
-            .padding(20.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
+            .padding(22.dp),
     ) {
         Column {
             Text(
@@ -172,15 +174,16 @@ private fun DiscoverRow(podcast: Podcast, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick, pressedScale = 0.985f)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(Palette.cardHigh)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
         ) {
             if (!podcast.artwork.isNullOrBlank()) {
                 AsyncImage(

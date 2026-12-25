@@ -416,9 +416,9 @@ fun PlayerScreen(
                 Box(
                     modifier = Modifier
                         .size(74.dp)
+                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.9f)
                         .clip(CircleShape)
-                        .background(Palette.text)
-                        .clickable { PlayerHub.toggle() },
+                        .background(Palette.text),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -506,8 +506,13 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Color(0xFF12121A).copy(alpha = 0.96f))
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Palette.glassTop, Palette.glassBottom)
+                    )
+                )
+                .border(1.dp, Palette.glassBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
         ) {
             when (tab) {
                 "Transcript" -> TranscriptPanel(
@@ -603,9 +608,9 @@ private fun SleepDialog(
                             val selected = remainingMs > 0 && activeMinutes == minutes
                             Box(
                                 modifier = Modifier
+                                    .bouncyClickable(onClick = { onPick(minutes) }, pressedScale = 0.93f)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) Palette.primary else Palette.card)
-                                    .clickable { onPick(minutes) }
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
                                 Text(

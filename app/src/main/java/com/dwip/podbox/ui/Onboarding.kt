@@ -142,11 +142,11 @@ private fun WelcomeStep(onContinue: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
+                .bouncyClickable(onClick = onContinue, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(
                     Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))
-                )
-                .clickable(onClick = onContinue),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -222,9 +222,9 @@ private fun NameStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .bouncyClickable(onClick = onContinue, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Palette.primary)
-                .clickable(onClick = onContinue),
+                .background(Palette.primary),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -297,11 +297,11 @@ private fun InterestStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .bouncyClickable(onClick = onDone, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(
                     Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))
-                )
-                .clickable(onClick = onDone),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(

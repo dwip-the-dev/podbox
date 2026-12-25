@@ -1,6 +1,8 @@
 package com.dwip.podbox.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -106,6 +108,22 @@ fun formatDayHeader(): String =
 
 // ----------------------------------------------------------------- building blocks
 
+/** Translucent iOS-style card with a hairline highlight border. */
+fun Modifier.glassSurface(radius: Int = 24): Modifier = this
+    .clip(RoundedCornerShape(radius.dp))
+    .background(
+        Brush.verticalGradient(
+            listOf(Palette.glassTop, Palette.glassBottom)
+        )
+    )
+    .border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f))
+        ),
+        shape = RoundedCornerShape(radius.dp),
+    )
+
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier, radius: Int = 14) {
     val shape = RoundedCornerShape(radius.dp)
@@ -141,7 +159,7 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = TextStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            style = TextStyles.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = Palette.text,
         )
         if (actionLabel != null && onAction != null) {
@@ -149,7 +167,10 @@ fun SectionHeader(
                 text = actionLabel,
                 style = TextStyles.labelLarge,
                 color = Palette.primary,
-                modifier = Modifier.clickable(onClick = onAction),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .bouncyClickable(onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }
@@ -170,22 +191,33 @@ fun Chip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) Palette.primary.copy(alpha = 0.24f) else Palette.card.copy(alpha = 0.72f),
+        animationSpec = tween(220),
+        label = "chipBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) Palette.primary.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(220),
+        label = "chipBorder",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Palette.text else Palette.textDim,
+        animationSpec = tween(220),
+        label = "chipText",
+    )
     Box(
         modifier = modifier
+            .bouncyClickable(onClick = onClick, pressedScale = 0.93f)
             .clip(CircleShape)
-            .background(if (selected) Palette.primaryDim else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) Palette.primaryDim else Palette.muted,
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick)
+            .background(bg)
+            .border(width = 1.dp, color = borderColor, shape = CircleShape)
             .padding(horizontal = 16.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,
             style = TextStyles.labelLarge,
-            color = if (selected) Palette.text else Palette.textDim,
+            color = textColor,
         )
     }
 }
@@ -202,9 +234,10 @@ fun GradientAvatar(
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF9C7BFF), Color(0xFF5B3BD6))
+                    listOf(Palette.primary, Palette.primaryDeep)
                 )
-            ),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -226,10 +259,10 @@ fun PlayCircleButton(
     Box(
         modifier = modifier
             .size(size.dp)
+            .bouncyClickable(onClick = onClick, pressedScale = 0.9f)
             .clip(CircleShape)
-            .background(if (isPlaying) Palette.primary else Color.Transparent)
-            .border(1.dp, Palette.primary, CircleShape)
-            .clickable(onClick = onClick),
+            .background(if (isPlaying) Palette.primary else Palette.card.copy(alpha = 0.65f))
+            .border(1.dp, Palette.primary.copy(alpha = 0.55f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -252,13 +285,14 @@ fun PodcastTile(
     showAuthor: Boolean = true,
 ) {
     Column(
-        modifier = modifier.width(tileSize.dp).clickable(onClick = onClick),
+        modifier = modifier.width(tileSize.dp).bouncyClickable(onClick = onClick, pressedScale = 0.96f),
     ) {
         Box(
             modifier = Modifier
                 .size(tileSize.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(Palette.cardHigh)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
         ) {
             if (!podcast.artwork.isNullOrBlank()) {
                 AsyncImage(
@@ -309,12 +343,20 @@ fun EpisodeRow(
     modifier: Modifier = Modifier,
 ) {
     val playing = PlayerHub.ui.collectAsState().value.episode?.id == episode.id
+    val progressFraction by animateFloatAsState(
+        targetValue = if (progressMs > 0 && episode.durationSec > 0)
+            (progressMs / (episode.durationSec * 1000f)).coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(280),
+        label = "episodeProgress",
+    )
+    val longClick: (() -> Unit)? = if (onTogglePlayed != null) ({ onTogglePlayed() }) else null
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .combinedClickable(
+            .bouncyClickable(
                 onClick = onClick,
-                onLongClick = { onTogglePlayed?.invoke() },
+                pressedScale = 0.99f,
+                onLongClick = longClick,
             )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.Top,
@@ -322,8 +364,9 @@ fun EpisodeRow(
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Palette.cardHigh)
+                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
         ) {
             if (!episode.podcastArtwork.isNullOrBlank()) {
                 AsyncImage(
@@ -333,14 +376,11 @@ fun EpisodeRow(
                     modifier = Modifier.size(72.dp),
                 )
             }
-            if (progressMs > 0) {
-                val fraction = if (episode.durationSec > 0) {
-                    (progressMs / (episode.durationSec * 1000f)).coerceIn(0f, 1f)
-                } else 0f
+            if (progressFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .fillMaxWidth(fraction)
+                        .fillMaxWidth(progressFraction)
                         .height(3.dp)
                         .background(Palette.primary)
                 )
@@ -420,6 +460,11 @@ fun MiniPlayer(onOpen: () -> Unit) {
     val episode = ui.episode ?: return
     val fraction = if (ui.durationMs > 0) (ui.positionMs / ui.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
+    val progress by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(240),
+        label = "miniProgress",
+    )
     var dragOffset by remember { mutableStateOf(0f) }
     val openThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
@@ -427,8 +472,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .graphicsLayer { translationY = dragOffset }
-            .clip(RoundedCornerShape(20.dp))
-            .background(Palette.cardHigh)
+            .glassSurface(radius = 24)
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
@@ -439,9 +483,18 @@ fun MiniPlayer(onOpen: () -> Unit) {
                     dragOffset = 0f
                 },
             )
-            .clickable(onClick = onOpen)
+            .bouncyClickable(onClick = onOpen, pressedScale = 0.985f)
     ) {
         Column {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 7.dp, bottom = 1.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -450,16 +503,17 @@ fun MiniPlayer(onOpen: () -> Unit) {
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(Palette.muted)
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
                 ) {
                     if (!episode.podcastArtwork.isNullOrBlank()) {
                         AsyncImage(
                             model = episode.podcastArtwork,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(42.dp),
                         )
                     }
                 }
@@ -486,11 +540,19 @@ fun MiniPlayer(onOpen: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { PlayerHub.toggle() }) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Palette.primary.copy(alpha = 0.16f))
+                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = Palette.text,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -498,11 +560,11 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(Palette.muted)
+                    .background(Palette.muted.copy(alpha = 0.7f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction)
+                        .fillMaxWidth(progress)
                         .height(2.dp)
                         .background(Palette.primary)
                 )
@@ -525,38 +587,49 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .glassSurface(radius = 28)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PodBoxTab.entries.forEach { tab ->
             val selected = tab == current
+            val pillColor by animateColorAsState(
+                targetValue = if (selected) Palette.primary.copy(alpha = 0.18f) else Color.Transparent,
+                animationSpec = tween(240),
+                label = "tabPill",
+            )
+            val tint by animateColorAsState(
+                targetValue = if (selected) Palette.text else Palette.textFaint,
+                animationSpec = tween(220),
+                label = "tabTint",
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onSelect(tab) }
-                    .padding(vertical = 6.dp),
+                    .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.92f)
+                    .padding(vertical = 4.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) Palette.primaryDim else Color.Transparent)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(pillColor)
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) Palette.text else Palette.textFaint,
+                        tint = tint,
                         modifier = Modifier.size(22.dp),
                     )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = tab.label,
                     style = TextStyles.labelSmall,
-                    color = if (selected) Palette.text else Palette.textFaint,
+                    color = tint,
                 )
             }
         }
