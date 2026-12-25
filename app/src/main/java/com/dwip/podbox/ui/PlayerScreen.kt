@@ -1416,7 +1416,7 @@ private fun OutputCard(
 // ------------------------------------------------------------------ shared sheet pieces
 
 @Composable
-private fun SheetHandle() {
+private fun ColumnScope.SheetHandle() {
     Box(
         modifier = Modifier
             .align(Alignment.CenterHorizontally)
