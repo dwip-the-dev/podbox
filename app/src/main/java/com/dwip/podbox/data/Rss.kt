@@ -84,6 +84,8 @@ object Rss {
             val enclosure = tagAttrs(block, "enclosure")["url"]
             val media = tagAttrs(block, "media:content")["url"]
             val audio = enclosure ?: media ?: return@forEach
+            val episodeType = (tagText(block, "itunes:episodeType") ?: "").lowercase(Locale.ROOT)
+            if (episodeType == "preview" || episodeType == "trailer") return@forEach
             val image = tagAttrs(block, "itunes:image")["href"]
             val transcriptRefs = mutableListOf<TranscriptRef>()
             Regex("<podcast:transcript\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(block).forEach { m ->
@@ -179,6 +181,7 @@ object Rss {
         var itemGuid: String? = null
         var itemTranscripts = mutableListOf<TranscriptRef>()
         var itemChapters: String? = null
+        var itemEpisodeType = ""
 
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -197,6 +200,7 @@ object Rss {
                             itemGuid = null
                             itemTranscripts = mutableListOf()
                             itemChapters = null
+                            itemEpisodeType = ""
                         }
                         "title" -> {
                             val t = readText(parser)
@@ -233,6 +237,10 @@ object Rss {
                         "duration" -> {
                             val t = readText(parser)
                             if (inItem) itemDuration = parseDuration(t)
+                        }
+                        "episodetype" -> {
+                            val t = readText(parser)
+                            if (inItem) itemEpisodeType = t.lowercase(Locale.ROOT)
                         }
                         "enclosure" -> {
                             val url = attr(parser, "url")
@@ -275,7 +283,8 @@ object Rss {
                     if (parser.name?.lowercase(Locale.ROOT) == "item") {
                         inItem = false
                         val audio = itemAudio
-                        if (audio != null) {
+                        val preview = itemEpisodeType == "preview" || itemEpisodeType == "trailer"
+                        if (audio != null && !preview) {
                             episodes.add(
                                 Episode(
                                     id = itemGuid?.takeIf { it.isNotBlank() } ?: audio,

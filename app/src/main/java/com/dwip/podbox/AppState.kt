@@ -238,19 +238,20 @@ class AppState(context: Context) {
         }
     }
 
-    fun openPodcast(podcast: Podcast) {
+    fun openPodcast(podcast: Podcast, force: Boolean = false) {
         detailPodcast = podcast
         detailEpisodes = emptyList()
         detailLoading = true
+        if (force) feedCache.remove(podcast.feedUrl)
         scope.launch {
-            val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl) }
+            val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl, force) }
             detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
             detailLoading = false
         }
     }
 
-    private suspend fun loadFeed(feedUrl: String): Rss.Feed? {
-        feedCache[feedUrl]?.let { return it }
+    private suspend fun loadFeed(feedUrl: String, force: Boolean = false): Rss.Feed? {
+        if (!force) feedCache[feedUrl]?.let { return it }
         val xml = com.dwip.podbox.data.Net.getText(feedUrl) ?: return null
         val parsed = Rss.parse(xml, feedUrl) ?: return null
         feedCache[feedUrl] = parsed

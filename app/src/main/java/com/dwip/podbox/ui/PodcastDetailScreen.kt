@@ -14,31 +14,40 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.play.PlayerHub
+
+private val sortOptions = listOf("Newest", "Oldest", "A–Z", "Longest")
 
 @Composable
 fun PodcastDetailScreen(
@@ -48,6 +57,8 @@ fun PodcastDetailScreen(
 ) {
     val podcast: Podcast? = app.detailPodcast
     val playerUi by PlayerHub.ui.collectAsState()
+    var sort by remember { mutableStateOf(sortOptions.first()) }
+    var episodeQuery by remember { mutableStateOf("") }
 
     if (podcast == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -61,6 +72,20 @@ fun PodcastDetailScreen(
     }
 
     val subscribed = app.isSubscribed(podcast.feedUrl)
+
+    val visibleEpisodes = remember(app.detailEpisodes, sort, episodeQuery) {
+        val q = episodeQuery.trim()
+        val filtered = if (q.isEmpty()) app.detailEpisodes else app.detailEpisodes.filter { ep ->
+            ep.title.contains(q, ignoreCase = true) ||
+                ep.description?.contains(q, ignoreCase = true) == true
+        }
+        when (sort) {
+            "Oldest" -> filtered.sortedBy { it.pubDate }
+            "A–Z" -> filtered.sortedBy { it.title.lowercase() }
+            "Longest" -> filtered.sortedByDescending { it.durationSec }
+            else -> filtered.sortedByDescending { it.pubDate }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -109,9 +134,12 @@ fun PodcastDetailScreen(
                             color = Palette.textDim,
                             maxLines = 2,
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
                         var followBurst by remember { mutableStateOf(0) }
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.height(44.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
                             ConfettiBurst(trigger = followBurst, modifier = Modifier.size(180.dp))
                             Box(
                                 modifier = Modifier
@@ -148,8 +176,72 @@ fun PodcastDetailScreen(
                     )
                     Spacer(Modifier.height(18.dp))
                 }
-                SectionHeader(title = "Episodes")
-                Spacer(Modifier.height(6.dp))
+                SectionHeader(
+                    title = "Episodes",
+                    actionLabel = if (app.detailLoading) null else "${visibleEpisodes.size}",
+                )
+                Spacer(Modifier.height(10.dp))
+
+                // Episode search
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Palette.card)
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = Palette.textDim,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = episodeQuery,
+                        onValueChange = { episodeQuery = it },
+                        modifier = Modifier.weight(1f),
+                        textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Palette.primary),
+                        singleLine = true,
+                        decorationBox = { inner ->
+                            if (episodeQuery.isEmpty()) {
+                                Text(
+                                    text = "Search episodes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Palette.textFaint,
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                    if (episodeQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { episodeQuery = "" },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear episode search",
+                                tint = Palette.textDim,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                // Sort options
+                LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    items(sortOptions) { option ->
+                        Chip(
+                            label = option,
+                            selected = sort == option,
+                            onClick = { sort = option },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
 
@@ -165,7 +257,7 @@ fun PodcastDetailScreen(
             }
         }
 
-        items(app.detailEpisodes, key = { it.id }) { episode ->
+        items(visibleEpisodes, key = { it.id }) { episode ->
             EpisodeRow(
                 episode = episode,
                 progressMs = if (playerUi.episode?.id == episode.id) playerUi.positionMs
@@ -180,14 +272,33 @@ fun PodcastDetailScreen(
             )
         }
 
-        if (!app.detailLoading && app.detailEpisodes.isEmpty()) {
+        if (!app.detailLoading && visibleEpisodes.isEmpty()) {
             item {
-                Text(
-                    text = "This feed did not return any episodes.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Palette.textDim,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-                )
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    Text(
+                        text = if (episodeQuery.isNotBlank()) "No episodes match \"$episodeQuery\"."
+                        else "This feed did not return any episodes.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.textDim,
+                    )
+                    if (episodeQuery.isBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Palette.primary)
+                                .clickable { app.openPodcast(podcast, force = true) }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = "Try again",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Palette.onPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

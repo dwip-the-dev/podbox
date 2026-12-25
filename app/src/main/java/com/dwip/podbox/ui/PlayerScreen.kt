@@ -1,8 +1,14 @@
 package com.dwip.podbox.ui
 
+import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -37,12 +41,14 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,22 +63,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import android.content.Intent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Cue
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Transcripts
 import com.dwip.podbox.play.PlayerHub
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PlayerScreen(
@@ -81,8 +93,23 @@ fun PlayerScreen(
 ) {
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode
+    val context = LocalContext.current
     var tab by remember { mutableStateOf("Transcript") }
     var showCaptions by remember { mutableStateOf(app.store.captionsEnabled) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
+    var bookmarkTick by remember { mutableStateOf(0) }
+
+    // Dynamic player backdrop: pulled from the episode artwork so the screen feels continuous.
+    val accent = rememberArtworkAccent(episode?.podcastArtwork)
+    val backdropTop = remember(accent) { lerp(Palette.background, accent, 0.38f) }
+
+    // Swipe down on the top area to collapse the player back to the mini player.
+    var collapseOffset by remember { mutableStateOf(0f) }
+    val closeThreshold = with(LocalDensity.current) { 110.dp.toPx() }
+    val dismissDrag = rememberDraggableState { delta ->
+        collapseOffset = (collapseOffset + delta).coerceAtLeast(0f)
+    }
 
     // Load the subtitle track and chapter markers whenever the episode changes.
     LaunchedEffect(episode?.id) {
@@ -92,7 +119,13 @@ fun PlayerScreen(
         }
     }
 
-    var bookmarkTick by remember { mutableStateOf(0) }
+    LaunchedEffect(ui.sleepEndsAtMs) {
+        sleepRemaining = PlayerHub.sleepRemainingMs()
+        while (sleepRemaining > 0L) {
+            delay(1000)
+            sleepRemaining = PlayerHub.sleepRemainingMs()
+        }
+    }
 
     val cues = app.transcriptCues
     val positionState = rememberUpdatedState(ui.positionMs)
@@ -104,133 +137,155 @@ fun PlayerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationY = collapseOffset
+                alpha = (1f - collapseOffset / (closeThreshold * 3f)).coerceIn(0.55f, 1f)
+            }
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF15132B), Palette.background, Palette.background)
+                    listOf(backdropTop, Palette.background, Palette.background)
                 )
             ),
     ) {
-        // ------------------------------------------------------------ top bar
-        Row(
+        // ------------------------------------------------------------ top bar + artwork (swipe down to close)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = dismissDrag,
+                    onDragStopped = { velocity ->
+                        if (collapseOffset > closeThreshold || velocity > 900f) onClose()
+                        collapseOffset = 0f
+                    },
+                ),
         ) {
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Close",
-                    tint = Palette.text,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
-            Spacer(Modifier.width(2.dp))
-            Box(
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (showCaptions) Palette.primaryDim else Color.Transparent)
-                    .border(1.dp, Palette.muted, RoundedCornerShape(8.dp))
-                    .clickable {
-                        showCaptions = !showCaptions
-                        app.store.captionsEnabled = showCaptions
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "CC",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (showCaptions) Palette.text else Palette.textDim,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "NOW PLAYING",
-                style = MaterialTheme.typography.labelSmall,
-                color = Palette.textDim,
-                letterSpacing = 2.sp,
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = {
-                PlayerHub.addBookmark()
-                bookmarkTick++
-            }) {
-                Icon(
-                    imageVector = Icons.Rounded.BookmarkAdd,
-                    contentDescription = "Bookmark this moment",
-                    tint = Palette.primary,
-                )
-            }
-            val shareContext = LocalContext.current
-            IconButton(onClick = {
-                val current = episode ?: return@IconButton
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, current.title + " — " + current.audioUrl)
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close",
+                        tint = Palette.text,
+                        modifier = Modifier.size(30.dp),
+                    )
                 }
-                runCatching {
-                    shareContext.startActivity(Intent.createChooser(intent, "Share episode"))
-                }
-            }) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "Share",
-                    tint = Palette.textDim,
-                )
-            }
-        }
-
-        if (episode == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Nothing playing",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Palette.textDim,
-                )
-            }
-            return@Column
-        }
-
-        // ------------------------------------------------------------ artwork + captions
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Palette.cardHigh),
-        ) {
-            if (!episode.podcastArtwork.isNullOrBlank()) {
-                AsyncImage(
-                    model = episode.podcastArtwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            if (showCaptions && activeCue != null) {
+                Spacer(Modifier.width(2.dp))
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xCC000000))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (showCaptions) Palette.primaryDim else Color.Transparent)
+                        .border(1.dp, Palette.muted, RoundedCornerShape(8.dp))
+                        .clickable {
+                            showCaptions = !showCaptions
+                            app.store.captionsEnabled = showCaptions
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = activeCue.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "CC",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (showCaptions) Palette.text else Palette.textDim,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "NOW PLAYING",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.textDim,
+                    letterSpacing = 2.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = {
+                    PlayerHub.addBookmark()
+                    bookmarkTick++
+                }) {
+                    Icon(
+                        imageVector = Icons.Rounded.BookmarkAdd,
+                        contentDescription = "Bookmark this moment",
+                        tint = Palette.primary,
+                    )
+                }
+                IconButton(onClick = {
+                    val current = episode ?: return@IconButton
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, current.title + " — " + current.audioUrl)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Share episode"))
+                    }
+                }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share",
+                        tint = Palette.textDim,
                     )
                 }
             }
+
+            if (episode == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Nothing playing",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Palette.textDim,
+                    )
+                }
+            } else {
+                // ------------------------------------------------------------ artwork + captions
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Palette.cardHigh),
+                ) {
+                    if (!episode.podcastArtwork.isNullOrBlank()) {
+                        AsyncImage(
+                            model = episode.podcastArtwork,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    if (showCaptions && activeCue != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xCC000000))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = activeCue.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        Spacer(Modifier.height(16.dp))
+        if (episode == null) return@Column
+
+        Spacer(Modifier.height(14.dp))
 
         // ------------------------------------------------------------ title
         Row(
@@ -265,7 +320,32 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        // ------------------------------------------------------------ playback error
+        if (ui.error != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.danger.copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = ui.error ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.text,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = { PlayerHub.retry() }) {
+                    Text("Retry", color = Palette.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         // ------------------------------------------------------------ progress
         val duration = ui.durationMs.coerceAtLeast(1L)
@@ -304,7 +384,7 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // ------------------------------------------------------------ controls
         Row(
@@ -319,8 +399,8 @@ fun PlayerScreen(
                 label = "${ui.speed}x",
                 onClick = {
                     val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-                    val next = speeds[(speeds.indexOfFirst { it == ui.speed }.coerceAtLeast(0) + 1) % speeds.size]
-                    PlayerHub.setSpeed(next)
+                    val current = speeds.indexOfFirst { kotlin.math.abs(it - ui.speed) < 0.01f }.coerceAtLeast(0)
+                    PlayerHub.setSpeed(speeds[(current + 1) % speeds.size])
                 },
             )
             ControlButton(
@@ -356,26 +436,46 @@ fun PlayerScreen(
             )
             ControlButton(
                 icon = Icons.Rounded.Bedtime,
-                label = "Sleep",
-                onClick = { PlayerHub.startSleepTimer(30) },
+                label = if (sleepRemaining > 0) formatClock(sleepRemaining) else "Sleep",
+                onClick = { showSleepDialog = true },
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         // ------------------------------------------------------------ tabs
+        val tabs = buildList {
+            add("Transcript")
+            if (app.chapters.isNotEmpty()) add("Chapters")
+            add("Queue")
+            add("Show notes")
+        }
+        var tabDrag by remember { mutableStateOf(0f) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 22.dp)
+                .pointerInput(tabs) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            tabDrag += dragAmount
+                        },
+                        onDragEnd = {
+                            if (tabDrag < -36f) {
+                                val next = (tabs.indexOf(tab) + 1).coerceAtMost(tabs.lastIndex)
+                                tab = tabs[next]
+                            } else if (tabDrag > 36f) {
+                                val prev = (tabs.indexOf(tab) - 1).coerceAtLeast(0)
+                                tab = tabs[prev]
+                            }
+                            tabDrag = 0f
+                        },
+                        onDragCancel = { tabDrag = 0f },
+                    )
+                },
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            val tabs = buildList {
-                add("Transcript")
-                if (app.chapters.isNotEmpty()) add("Chapters")
-                add("Queue")
-                add("Show notes")
-            }
             tabs.forEach { label ->
                 val selected = tab == label
                 Column(
@@ -407,13 +507,14 @@ fun PlayerScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Palette.surface)
+                .background(Color(0xFF12121A).copy(alpha = 0.96f))
         ) {
             when (tab) {
                 "Transcript" -> TranscriptPanel(
                     app = app,
                     cues = cues,
                     activeCueIndex = activeCueIndex,
+                    bookmarkTick = bookmarkTick,
                     onSeek = { ms -> PlayerHub.seekTo(ms) },
                 )
                 "Chapters" -> ChaptersPanel(app, ui.positionMs)
@@ -422,6 +523,116 @@ fun PlayerScreen(
             }
         }
     }
+
+    if (showSleepDialog) {
+        SleepDialog(
+            remainingMs = sleepRemaining,
+            activeMinutes = app.store.sleepTimerMinutes,
+            onPick = { minutes ->
+                app.store.sleepTimerMinutes = minutes
+                PlayerHub.startSleepTimer(minutes)
+                showSleepDialog = false
+            },
+            onCancelTimer = {
+                PlayerHub.cancelSleepTimer()
+                app.store.sleepTimerMinutes = 0
+                showSleepDialog = false
+            },
+            onDismiss = { showSleepDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun rememberArtworkAccent(url: String?): Color {
+    val context = LocalContext.current
+    var accent by remember(url) { mutableStateOf(Palette.primaryDeep) }
+    LaunchedEffect(url) {
+        if (url.isNullOrBlank()) return@LaunchedEffect
+        val rgb = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .build()
+                val result = context.imageLoader.execute(request)
+                val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
+                    ?: return@runCatching null
+                val palette = androidx.palette.graphics.Palette.from(bitmap).generate()
+                val swatch = palette.vibrantSwatch
+                    ?: palette.mutedSwatch
+                    ?: palette.darkVibrantSwatch
+                    ?: palette.dominantSwatch
+                swatch?.rgb
+            }.getOrNull()
+        }
+        if (rgb != null) accent = Color(rgb)
+    }
+    return accent
+}
+
+@Composable
+private fun SleepDialog(
+    remainingMs: Long,
+    activeMinutes: Int,
+    onPick: (Int) -> Unit,
+    onCancelTimer: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.surface,
+        title = {
+            Text(
+                text = "Sleep timer",
+                style = MaterialTheme.typography.titleLarge,
+                color = Palette.text,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = if (remainingMs > 0) "Pausing in ${formatClock(remainingMs)}" else "Playback will pause after the timer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(14.dp))
+                listOf(listOf(5, 15, 30), listOf(45, 60, 90)).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { minutes ->
+                            val selected = remainingMs > 0 && activeMinutes == minutes
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) Palette.primary else Palette.card)
+                                    .clickable { onPick(minutes) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = "${minutes}m",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) Palette.onPrimary else Palette.text,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = Palette.primary)
+            }
+        },
+        dismissButton = {
+            if (remainingMs > 0) {
+                TextButton(onClick = onCancelTimer) {
+                    Text("Cancel timer", color = Palette.danger)
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -452,6 +663,7 @@ private fun TranscriptPanel(
     app: AppState,
     cues: List<Cue>,
     activeCueIndex: Int,
+    bookmarkTick: Int,
     onSeek: (Long) -> Unit,
 ) {
     if (app.transcriptLoading) {
@@ -521,7 +733,7 @@ private fun TranscriptPanel(
             if (paragraph.text.contains(query, ignoreCase = true)) index else null
         }
     }
-    val bookmarks = remember(app.transcriptEpisode, app.chapters) {
+    val bookmarks = remember(app.transcriptEpisode, bookmarkTick) {
         PlayerHub.bookmarks()
     }
     val activeParagraph = remember(paragraphs, activeCueIndex) {
@@ -530,13 +742,18 @@ private fun TranscriptPanel(
 
     LaunchedEffect(activeParagraph) {
         if (activeParagraph >= 0) {
-            // Keep the spoken line centred while the episode plays.
             runCatching {
                 listState.animateScrollToItem(
                     index = activeParagraph,
                     scrollOffset = -200,
                 )
             }
+        }
+    }
+
+    LaunchedEffect(query) {
+        if (query.isNotBlank() && matches.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(matches.first()) }
         }
     }
 
@@ -591,7 +808,7 @@ private fun TranscriptPanel(
             )
             if (query.isNotEmpty()) {
                 Text(
-                    text = if (matches.isEmpty()) "0" else matches.size.toString(),
+                    text = matches.size.toString(),
                     style = MaterialTheme.typography.labelSmall,
                     color = Palette.primary,
                 )
@@ -602,33 +819,37 @@ private fun TranscriptPanel(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
         ) {
-        items(paragraphs.size) { index ->
-            val paragraph = paragraphs[index]
-            val isActive = paragraph.cues.any { it == cues.getOrNull(activeCueIndex) }
-            val isPast = paragraph.endMs < (cues.getOrNull(activeCueIndex)?.startMs ?: 0L)
-            Text(
-                text = paragraph.text,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    lineHeight = 26.sp,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = when {
-                    isActive -> Palette.text
-                    isPast -> Palette.textFaint
-                    else -> Palette.textDim
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSeek(paragraph.startMs) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                    .then(
-                        if (isActive) {
-                            Modifier.background(Palette.primaryDim.copy(alpha = 0.18f))
-                        } else Modifier
+            items(paragraphs.size) { index ->
+                val paragraph = paragraphs[index]
+                val isMatch = query.isNotBlank() && matches.contains(index)
+                val isActive = paragraph.cues.any { it == cues.getOrNull(activeCueIndex) }
+                val isPast = paragraph.endMs < (cues.getOrNull(activeCueIndex)?.startMs ?: 0L)
+                Text(
+                    text = paragraph.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        lineHeight = 26.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-            )
-        }
+                    color = when {
+                        isActive -> Palette.text
+                        isPast -> Palette.textFaint
+                        else -> Palette.textDim
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSeek(paragraph.startMs) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                        .then(
+                            if (isActive || isMatch) {
+                                Modifier.background(
+                                    if (isMatch) Palette.primary.copy(alpha = 0.16f)
+                                    else Palette.primaryDim.copy(alpha = 0.18f)
+                                )
+                            } else Modifier
+                        ),
+                )
+            }
         }
     }
 }

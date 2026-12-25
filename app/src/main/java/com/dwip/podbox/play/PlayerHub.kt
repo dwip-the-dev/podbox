@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
@@ -31,6 +32,7 @@ data class PlayerUi(
     val durationMs: Long = 0L,
     val speed: Float = 1f,
     val sleepEndsAtMs: Long = 0L,
+    val error: String? = null,
 )
 
 /**
@@ -80,6 +82,15 @@ object PlayerHub {
                             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                                 push()
                             }
+
+                            override fun onPlayerError(error: PlaybackException) {
+                                _ui.value = _ui.value.copy(
+                                    isPlaying = false,
+                                    isBuffering = false,
+                                    error = error.localizedMessage ?: "Couldn't play this episode",
+                                )
+                                push()
+                            }
                         })
                         val savedSpeed = this.store?.playbackSpeed ?: 1f
                         c.setPlaybackSpeed(savedSpeed)
@@ -118,6 +129,7 @@ object PlayerHub {
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             positionMs = c.currentPosition.coerceAtLeast(0L),
             durationMs = duration,
+            error = if (c.playerError != null) current.error else null,
         )
         if (next != current) _ui.value = next
     }
@@ -148,6 +160,7 @@ object PlayerHub {
             positionMs = 0L,
             durationMs = episode.durationSec * 1000,
             isBuffering = true,
+            error = null,
         )
         val local = appContext?.let { ctx ->
             Downloads.fileFor(ctx, episode.id).takeIf { it.exists() && it.length() > 1024 }
@@ -159,6 +172,22 @@ object PlayerHub {
         if (resumeAt > 5_000) c.seekTo(resumeAt)
         c.play()
         store?.saveLastEpisode(episode)
+        push()
+    }
+
+    fun retry() {
+        val c = controller ?: return
+        val ep = _ui.value.episode ?: return
+        _ui.value = _ui.value.copy(error = null, isBuffering = true)
+        val local = appContext?.let { ctx ->
+            Downloads.fileFor(ctx, ep.id).takeIf { it.exists() && it.length() > 1024 }
+        }
+        val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(ep.audioUrl)
+        c.setMediaItem(MediaItem.fromUri(mediaUri))
+        c.prepare()
+        val resumeAt = store?.progressFor(ep.id) ?: 0L
+        if (resumeAt > 5_000) c.seekTo(resumeAt)
+        c.play()
         push()
     }
 
@@ -260,7 +289,9 @@ object PlayerHub {
 
     fun startSleepTimer(minutes: Int) {
         sleepJob?.cancel()
+        runCatching { controller?.volume = 1f }
         if (minutes <= 0) {
+            sleepJob = null
             _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
             return
         }
@@ -268,28 +299,30 @@ object PlayerHub {
         _ui.value = _ui.value.copy(sleepEndsAtMs = endsAt)
         sleepJob = scope.launch {
             delay(minutes * 60_000L)
-            // Gentle fade before stopping so it does not jolt the listener awake.
-            val c = controller
-            if (c != null && c.isPlaying) {
-                val base = _ui.value.speed
-                for (step in 10 downTo 0) {
-                    try {
-                        c.volume = step / 10f
-                    } catch (_: Throwable) {
-                    }
-                    delay(400)
-                }
-                c.pause()
-                c.volume = 1f
-                c.setPlaybackSpeed(base)
-            }
+            fadeOutAndPause()
             _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
+            sleepJob = null
         }
+    }
+
+    private suspend fun fadeOutAndPause() {
+        val c = controller ?: return
+        if (!c.isPlaying) return
+        // Gentle fade before pausing so it does not jolt the listener awake.
+        val steps = 20
+        for (step in steps downTo 1) {
+            runCatching { c.volume = step / steps.toFloat() }
+            delay(150)
+        }
+        c.pause()
+        runCatching { c.volume = 1f }
+        saveProgress()
     }
 
     fun cancelSleepTimer() {
         sleepJob?.cancel()
         sleepJob = null
+        runCatching { controller?.volume = 1f }
         _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
     }
 

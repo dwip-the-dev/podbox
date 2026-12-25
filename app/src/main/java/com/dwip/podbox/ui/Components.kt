@@ -1,5 +1,6 @@
 package com.dwip.podbox.ui
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -9,6 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,12 +42,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -410,12 +420,25 @@ fun MiniPlayer(onOpen: () -> Unit) {
     val episode = ui.episode ?: return
     val fraction = if (ui.durationMs > 0) (ui.positionMs / ui.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
+    var dragOffset by remember { mutableStateOf(0f) }
+    val openThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .graphicsLayer { translationY = dragOffset }
             .clip(RoundedCornerShape(20.dp))
             .background(Palette.cardHigh)
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta ->
+                    dragOffset = (dragOffset + delta).coerceIn(-180f, 0f)
+                },
+                onDragStopped = { velocity ->
+                    if (dragOffset < -openThreshold || velocity < -900f) onOpen()
+                    dragOffset = 0f
+                },
+            )
             .clickable(onClick = onOpen)
     ) {
         Column {
@@ -545,15 +568,21 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit) {
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier, radius: Int = 14) {
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val alpha by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.6f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "alpha",
+    val sweep by transition.animateFloat(
+        initialValue = -400f,
+        targetValue = 1400f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+        label = "sweep",
     )
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(radius.dp))
-            .background(Palette.cardHigh.copy(alpha = alpha))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Palette.card, Palette.cardHigh, Palette.card),
+                    start = Offset(sweep, 0f),
+                    end = Offset(sweep + 320f, 120f),
+                )
+            )
     )
 }

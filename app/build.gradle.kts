@@ -72,6 +72,7 @@ dependencies {
     implementation("androidx.media3:media3-common:1.9.5")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.palette:palette-ktx:1.0.0")
 
     // Motion: Lottie for looping loaders and vector animation
     implementation("com.airbnb.android:lottie-compose:6.7.1")
