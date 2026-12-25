@@ -139,7 +139,7 @@ export default {
       const audio = await fetchAudio(audioUrl, maxBytes);
 
       const input = {
-        audio: [...new Uint8Array(audio)],
+        audio: toBase64(audio),
         task: "transcribe",
         return_timestamps: true,
       };
@@ -292,6 +292,17 @@ function normalizeText(result) {
   if (!result) return "";
   if (typeof result === "string") return result.trim();
   return String(result.text || result.result?.text || "").trim();
+}
+
+/** Workers AI Whisper expects base64 audio; a raw byte array is coerced to a string and rejected. */
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunk = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 function renderTranscript(result, format) {

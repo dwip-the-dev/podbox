@@ -320,20 +320,20 @@ class AppState(context: Context) {
             val cues = if (cached != null) {
                 cached
             } else {
-                var result = withContext(Dispatchers.IO) {
-                    Transcripts.load(episode, store.transcribeEndpoint)
-                }
-                if (result.isEmpty() && !store.transcribeKey.isNullOrBlank()) {
-                    result = withContext(Dispatchers.IO) {
-                        Transcripts.transcribeRemotely(
-                            audioUrl = episode.audioUrl,
-                            apiKey = store.transcribeKey ?: "",
-                            workDir = java.io.File(appContext.cacheDir, "transcribe"),
-                            model = store.transcribeModel,
-                            onStatus = { },
-                        )
-                    }
+                val published = withContext(Dispatchers.IO) { Transcripts.published(episode) }
+                val result = if (published.isNotEmpty()) {
+                    published
+                } else {
+                    transcriptStatus = "Generating captions…"
+                    val generated = Transcripts.generate(
+                        episode = episode,
+                        serverBase = store.transcribeEndpoint,
+                        apiKey = store.transcribeKey,
+                        workDir = java.io.File(appContext.cacheDir, "transcribe"),
+                        onStatus = { status -> transcriptStatus = status },
+                    )
                     transcriptStatus = null
+                    generated
                 }
                 if (result.isNotEmpty()) transcriptCache[episode.id] = result
                 result
@@ -343,7 +343,7 @@ class AppState(context: Context) {
             transcriptMessage = when {
                 cues.isNotEmpty() -> null
                 episode.transcripts.isEmpty() ->
-                    "This episode has no published transcript. Paste a free Groq key in Settings and PodBox will transcribe it for you."
+                    "Caption generation failed for this episode. Check your Worker endpoint or Groq key in Settings and try again."
                 else -> "The transcript link in this feed did not return any captions."
             }
             transcriptLoading = false

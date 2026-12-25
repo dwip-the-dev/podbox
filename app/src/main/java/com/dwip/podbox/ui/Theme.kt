@@ -27,22 +27,10 @@ object Palette {
     val glassBottom = Color(0xE60D0D0F)
     val glassBorder = Color(0x6BFFFFFF)
     val separator = Color(0x33FFFFFF)
-    var primary by androidx.compose.runtime.mutableStateOf(Color(0xFFFAFAFA))
-        private set
-    var primaryDeep by androidx.compose.runtime.mutableStateOf(Color(0xFFD1D1D6))
-        private set
-    var primaryDim by androidx.compose.runtime.mutableStateOf(Color(0xFF3A3A3C))
-        private set
-
-    /** Swaps the accent for one of the presets. Default is BitChord's monochrome white. */
-    fun applyAccent(name: String) {
-        when (name) {
-            "mint" -> { primary = Color(0xFF8CE0C4); primaryDeep = Color(0xFF2E9C82); primaryDim = Color(0xFF2F6B5C) }
-            "amber" -> { primary = Color(0xFFF2C46B); primaryDeep = Color(0xFFD08A24); primaryDim = Color(0xFF7A5A26) }
-            "rose" -> { primary = Color(0xFFF29AC0); primaryDeep = Color(0xFFC0437A); primaryDim = Color(0xFF74304F) }
-            else -> { primary = Color(0xFFFAFAFA); primaryDeep = Color(0xFFD1D1D6); primaryDim = Color(0xFF3A3A3C) }
-        }
-    }
+    /** Permanent mint accent — no user-selectable colour themes. */
+    val primary = Color(0xFF8CE0C4)
+    val primaryDeep = Color(0xFF2E9C82)
+    val primaryDim = Color(0xFF2F6B5C)
     val onPrimary = Color(0xFF000000)
     val text = Color(0xFFFFFFFF)
     val textDim = Color(0xFF8E8E93)

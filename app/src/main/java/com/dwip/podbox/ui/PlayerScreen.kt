@@ -1153,30 +1153,6 @@ private fun PlayerDeck(
                 }
             }
 
-            // Volume row (32dp)
-            var volume by remember { mutableFloatStateOf(PlayerHub.volume()) }
-            Row(
-                modifier = Modifier.fillMaxWidth().height(32.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.VolumeDown, contentDescription = null, tint = Color.White.copy(alpha = 0.50f), modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Slider(
-                    value = volume,
-                    onValueChange = { volume = it; PlayerHub.setVolume(it) },
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.Transparent,
-                        activeTrackColor = Color.White.copy(alpha = 0.92f),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.26f),
-                        disabledThumbColor = Color.Transparent,
-                    ),
-                )
-                Spacer(Modifier.width(10.dp))
-                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = Color.White.copy(alpha = 0.50f), modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.height(6.dp))
-
             // Bottom action row: Transcript / Audio output capsule / Queue
             Row(
                 modifier = Modifier.fillMaxWidth().height(44.dp),

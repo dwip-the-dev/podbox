@@ -145,9 +145,26 @@ object Net {
                     writer.write(value)
                     writer.write("\r\n")
                 }
+                val ext = when {
+                    file.name.endsWith(".mp3", true) -> "mp3"
+                    file.name.endsWith(".ogg", true) -> "ogg"
+                    file.name.endsWith(".wav", true) -> "wav"
+                    file.name.endsWith(".m4a", true) -> "m4a"
+                    file.name.endsWith(".flac", true) -> "flac"
+                    file.name.endsWith(".webm", true) -> "webm"
+                    else -> "mp3"
+                }
+                val mime = when (ext) {
+                    "ogg" -> "audio/ogg"
+                    "wav" -> "audio/wav"
+                    "m4a" -> "audio/mp4"
+                    "flac" -> "audio/flac"
+                    "webm" -> "audio/webm"
+                    else -> "audio/mpeg"
+                }
                 writer.write("--$boundary\r\n")
-                writer.write("Content-Disposition: form-data; name=\"$fileField\"; filename=\"audio\"\r\n")
-                writer.write("Content-Type: application/octet-stream\r\n\r\n")
+                writer.write("Content-Disposition: form-data; name=\"$fileField\"; filename=\"audio.$ext\"\r\n")
+                writer.write("Content-Type: $mime\r\n\r\n")
                 writer.flush()
                 file.inputStream().use { input -> input.copyTo(out) }
                 out.write("\r\n--$boundary--\r\n".toByteArray())

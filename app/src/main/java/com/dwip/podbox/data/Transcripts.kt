@@ -1,6 +1,13 @@
 package com.dwip.podbox.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Transcripts, time-synced to the audio.
@@ -15,8 +22,8 @@ import org.json.JSONObject
  */
 object Transcripts {
 
-    suspend fun load(episode: Episode, serverBase: String?): List<Cue> {
-        // Prefer VTT, then JSON, then SRT.
+    /** Captions already published in the podcast's RSS feed (instant, offline). */
+    suspend fun published(episode: Episode): List<Cue> {
         val ordered = episode.transcripts.sortedBy { ref ->
             when (ref.type.lowercase()) {
                 "text/vtt", "application/x-subrip" -> 0
@@ -29,15 +36,58 @@ object Transcripts {
             val cues = parse(body)
             if (cues.isNotEmpty()) return cues
         }
-        if (!serverBase.isNullOrBlank()) {
-            val url = serverBase.trimEnd('/') + "/transcribe?url=" + Net.enc(episode.audioUrl)
-            val body = Net.getText(url, 90_000)
-            if (body != null) {
-                val cues = parse(body)
-                if (cues.isNotEmpty()) return cues
+        return emptyList()
+    }
+
+    /** Captions from the self-hosted Cloudflare Worker endpoint. */
+    suspend fun server(episode: Episode, serverBase: String?): List<Cue> {
+        if (serverBase.isNullOrBlank()) return emptyList()
+        val url = serverBase.trimEnd('/') + "/transcribe?url=" + Net.enc(episode.audioUrl)
+        val body = Net.getText(url, 90_000) ?: return emptyList()
+        return parse(body)
+    }
+
+    /**
+     * Races the Worker and Groq in parallel; the first one to return usable cues wins
+     * and the slower job is cancelled. Used when the feed has no published transcript.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun generate(
+        episode: Episode,
+        serverBase: String?,
+        apiKey: String?,
+        workDir: java.io.File,
+        onStatus: (String) -> Unit = {},
+    ): List<Cue> = coroutineScope {
+        val hasWorker = !serverBase.isNullOrBlank()
+        val hasGroq = !apiKey.isNullOrBlank()
+        if (!hasWorker && !hasGroq) return@coroutineScope emptyList()
+
+        val channel = Channel<List<Cue>>(Channel.UNLIMITED)
+        val jobs = mutableListOf<Job>()
+        if (hasWorker) {
+            jobs += launch(Dispatchers.IO) {
+                val cues = server(episode, serverBase)
+                if (cues.isNotEmpty()) channel.send(cues)
             }
         }
-        return emptyList()
+        if (hasGroq) {
+            jobs += launch(Dispatchers.IO) {
+                val cues = transcribeRemotely(
+                    audioUrl = episode.audioUrl,
+                    apiKey = apiKey ?: "",
+                    workDir = workDir,
+                    onStatus = onStatus,
+                )
+                if (cues.isNotEmpty()) channel.send(cues)
+            }
+        }
+        try {
+            channel.receive()
+        } finally {
+            jobs.forEach { it.cancel() }
+            channel.close()
+        }
     }
 
     // ---------------------------------------------------------------- remote whisper
@@ -48,9 +98,8 @@ object Transcripts {
     /**
      * The free path for episodes that publish no transcript.
      *
-     * Downloads the audio (capped so we never blow memory), uploads it to an OpenAI-compatible
-     * transcription endpoint, and parses the returned VTT. Groq's free tier answers in a couple
-     * of seconds and needs no card; the key is pasted once in Settings and stays on the device.
+     * Downloads the audio (capped so we never blow memory), uploads it to Groq's Whisper endpoint
+     * (which returns timed verbose_json segments), and parses them into [Cue]s.
      */
     suspend fun transcribeRemotely(
         audioUrl: String,
@@ -63,7 +112,10 @@ object Transcripts {
     ): List<Cue> {
         if (apiKey.isBlank()) return emptyList()
         workDir.mkdirs()
-        val audio = java.io.File(workDir, "source-" + audioUrl.hashCode() + ".bin")
+        val rawExt = audioUrl.substringBefore('?').substringBefore('#')
+            .substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val ext = if (rawExt in setOf("mp3", "ogg", "wav", "m4a", "flac", "webm", "mp4", "mpeg", "mpga", "opus")) rawExt else "mp3"
+        val audio = java.io.File(workDir, "source-" + audioUrl.hashCode() + ".$ext")
         if (!audio.exists() || audio.length() < 1024) {
             onStatus("Downloading audio…")
             val ok = Net.downloadToFile(audioUrl, audio)
@@ -95,7 +147,8 @@ object Transcripts {
             file = audio,
             fields = mapOf(
                 "model" to model,
-                "response_format" to "vtt",
+                "response_format" to "verbose_json",
+                "timestamp_granularities[]" to "segment",
                 "temperature" to "0",
             ),
             extraHeaders = mapOf("Authorization" to authValue),

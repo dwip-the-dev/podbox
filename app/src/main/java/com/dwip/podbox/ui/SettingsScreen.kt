@@ -47,10 +47,11 @@ fun SettingsScreen(
     var endpoint by remember { mutableStateOf(app.store.transcribeEndpoint ?: "") }
     var captions by remember { mutableStateOf(app.store.captionsEnabled) }
     var name by remember { mutableStateOf(app.userName) }
-    var savedFlash by remember { mutableStateOf(false) }
+    var nameSaved by remember { mutableStateOf(false) }
+    var endpointSaved by remember { mutableStateOf(false) }
+    var keySaved by remember { mutableStateOf(false) }
     var groqKey by remember { mutableStateOf(app.store.transcribeKey ?: "") }
     var skipSilence by remember { mutableStateOf(app.store.skipSilence) }
-    var accent by remember { mutableStateOf(app.store.accent) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -95,7 +96,7 @@ fun SettingsScreen(
                 ) {
                     BasicTextField(
                         value = name,
-                        onValueChange = { name = it.take(24) },
+                        onValueChange = { name = it.take(24); nameSaved = false },
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = TextStyle(color = Palette.text, fontSize = 16.sp),
                         cursorBrush = SolidColor(Palette.primary),
@@ -103,9 +104,9 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                PillButton(text = if (savedFlash) "Saved" else "Save name") {
+                PillButton(text = if (nameSaved) "Saved" else "Save name") {
                     app.updateName(name.trim().ifBlank { "Listener" })
-                    savedFlash = true
+                    nameSaved = true
                 }
             }
         }
@@ -184,7 +185,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "PodBox reads transcripts published in the podcast feed for free. For episodes with none, paste a free Groq API key below and PodBox will transcribe them on the device's behalf.",
+                    text = "PodBox reads transcripts published in the podcast feed first. For episodes with none, the Worker and Groq race in parallel and the first captions returned are shown.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.textDim,
                 )
@@ -198,7 +199,7 @@ fun SettingsScreen(
                 ) {
                     BasicTextField(
                         value = endpoint,
-                        onValueChange = { endpoint = it },
+                        onValueChange = { endpoint = it; endpointSaved = false },
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
@@ -216,9 +217,9 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                PillButton(text = if (savedFlash) "Saved" else "Save endpoint") {
+                PillButton(text = if (endpointSaved) "Saved" else "Save endpoint") {
                     app.store.transcribeEndpoint = endpoint
-                    savedFlash = true
+                    endpointSaved = true
                 }
 
                 Spacer(Modifier.height(22.dp))
@@ -243,7 +244,7 @@ fun SettingsScreen(
                 ) {
                     BasicTextField(
                         value = groqKey,
-                        onValueChange = { groqKey = it },
+                        onValueChange = { groqKey = it; keySaved = false },
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
@@ -261,9 +262,9 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                PillButton(text = if (savedFlash) "Saved" else "Save key") {
+                PillButton(text = if (keySaved) "Saved" else "Save key") {
                     app.store.transcribeKey = groqKey
-                    savedFlash = true
+                    keySaved = true
                 }
             }
         }
@@ -291,7 +292,9 @@ fun SettingsScreen(
                     color = Palette.danger,
                     modifier = Modifier.clickable {
                         app.store.clearAll()
-                        savedFlash = true
+                        nameSaved = false
+                        endpointSaved = false
+                        keySaved = false
                     },
                 )
                 Spacer(Modifier.height(4.dp))
@@ -300,42 +303,6 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.textFaint,
                 )
-            }
-        }
-
-        item {
-            SettingsCard(title = "Appearance") {
-                Text(
-                    text = "Accent",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Palette.textDim,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("violet", "mint", "amber", "rose").forEach { name ->
-                        val selected = accent == name
-                        Box(
-                            modifier = Modifier
-                                .bouncyClickable(
-                                    onClick = {
-                                        accent = name
-                                        app.store.accent = name
-                                        Palette.applyAccent(name)
-                                    },
-                                    pressedScale = 0.93f,
-                                )
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) Palette.primary else Palette.card)
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = name.replaceFirstChar { it.uppercase() },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) Palette.onPrimary else Palette.textDim,
-                            )
-                        }
-                    }
-                }
             }
         }
 

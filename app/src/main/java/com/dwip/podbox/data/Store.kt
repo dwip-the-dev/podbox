@@ -250,12 +250,6 @@ class Store(context: Context) {
             prefs.edit().putString(KEY_TRANSCRIBE_MODEL, value.trim()).apply()
         }
 
-    var accent: String
-        get() = prefs.getString(KEY_ACCENT, "violet") ?: "violet"
-        set(value) {
-            prefs.edit().putString(KEY_ACCENT, value).apply()
-        }
-
     var interests: List<String>
         get() = prefs.getString(KEY_INTERESTS, null)
             ?.split("|")
@@ -287,6 +281,5 @@ class Store(context: Context) {
         private const val KEY_SKIP_SILENCE = "skip_silence"
         private const val KEY_TRANSCRIBE_KEY = "transcribe_key"
         private const val KEY_TRANSCRIBE_MODEL = "transcribe_model"
-        private const val KEY_ACCENT = "accent"
     }
 }
