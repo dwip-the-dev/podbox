@@ -65,9 +65,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.dwip.podbox.data.DownloadStatus
 import com.dwip.podbox.data.Downloads
 import com.dwip.podbox.data.Episode
@@ -137,22 +138,40 @@ fun Modifier.glassSurface(radius: Int = 24): Modifier = this
 fun Modifier.liquidGlass(
     backdrop: Backdrop?,
     radius: Int = 24,
-    tint: Color = Palette.glassBottom,
+    tint: Color = Color.White,
+    frosted: Boolean = false,
 ): Modifier {
     if (backdrop == null) return glassSurface(radius = radius)
     val shape = RoundedCornerShape(radius.dp)
-    return this.drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            blur(14.dp.toPx())
-            lens(22.dp.toPx(), 20.dp.toPx())
-        },
-        highlight = { Highlight.Default },
-        onDrawSurface = {
-            drawRect(tint.copy(alpha = 0.54f))
-        },
+    val rim = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.White.copy(alpha = 0.42f),
+            0.5f to Color.White.copy(alpha = 0.12f),
+            1f to Color.White.copy(alpha = 0.04f),
+        )
     )
+    return this
+        .drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                // Clear optical glass: boost colour, then bend the background through a
+                // refractive lens with slight chromatic dispersion for light bending.
+                vibrancy()
+                lens(
+                    refractionHeight = 14.dp.toPx(),
+                    refractionAmount = 26.dp.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = true,
+                )
+            },
+            highlight = { Highlight.Default },
+            shadow = { Shadow(radius = 14.dp, color = Color.Black.copy(alpha = 0.30f)) },
+            onDrawSurface = {
+                drawRect(tint.copy(alpha = if (frosted) 0.14f else 0.07f))
+            },
+        )
+        .border(1.dp, rim, shape)
 }
 
 @Composable

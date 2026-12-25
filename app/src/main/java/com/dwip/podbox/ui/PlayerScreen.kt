@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,6 +87,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Cue
 import com.dwip.podbox.data.Episode
@@ -108,6 +112,7 @@ fun PlayerScreen(
     var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
     var bookmarkTick by remember { mutableStateOf(0) }
     var panelExpanded by remember(episode?.id) { mutableStateOf(false) }
+    val playerBackdrop = rememberLayerBackdrop()
 
     // Dynamic player backdrop: pulled from the episode artwork so the screen feels continuous.
     val accent = rememberArtworkAccent(episode?.podcastArtwork)
@@ -154,34 +159,40 @@ fun PlayerScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Palette.background)) {
         // Blurred full-bleed artwork backdrop (BitChord-style now-playing backdrop).
-        if (!episode?.podcastArtwork.isNullOrBlank()) {
-            AsyncImage(
-                model = episode?.podcastArtwork,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.25f
-                        scaleY = 1.25f
-                        alpha = 0.55f
-                    }
-                    .blur(60.dp),
-            )
-        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            backdropTop.copy(alpha = 0.68f),
-                            Palette.background.copy(alpha = 0.88f),
-                            Palette.background,
+                .layerBackdrop(playerBackdrop),
+        ) {
+            if (!episode?.podcastArtwork.isNullOrBlank()) {
+                AsyncImage(
+                    model = episode?.podcastArtwork,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.25f
+                            scaleY = 1.25f
+                            alpha = 0.62f
+                        }
+                        .blur(46.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                backdropTop.copy(alpha = 0.62f),
+                                Palette.background.copy(alpha = 0.86f),
+                                Palette.background,
+                            )
                         )
                     )
-                )
-        )
+            )
+        }
 
     Column(
         modifier = Modifier
@@ -293,6 +304,12 @@ fun PlayerScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .aspectRatio(1f)
+                        .shadow(
+                            elevation = 24.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            ambientColor = accent.copy(alpha = 0.55f),
+                            spotColor = Color.Black,
+                        )
                         .clip(RoundedCornerShape(28.dp))
                         .background(Palette.cardHigh),
                 ) {
@@ -453,10 +470,7 @@ fun PlayerScreen(
                 onClick = { PlayerHub.seekBy(-10_000) },
             )
             Box(contentAlignment = Alignment.Center) {
-                if (ui.isPlaying) PulsingHalo(active = true)
-                if (ui.isBuffering) {
-                    LottiePulseRing(modifier = Modifier.size(104.dp))
-                }
+                if (ui.isPlaying && !ui.isBuffering) PulsingHalo(active = true)
                 Box(
                     modifier = Modifier
                         .size(74.dp)
@@ -465,12 +479,20 @@ fun PlayerScreen(
                         .background(Palette.text),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = Palette.onPrimary,
-                        modifier = Modifier.size(36.dp),
-                    )
+                    if (ui.isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(30.dp),
+                            color = Palette.onPrimary,
+                            strokeWidth = 2.5.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = Palette.onPrimary,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
                 }
             }
             ControlButton(
@@ -548,12 +570,7 @@ fun PlayerScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Palette.glassTop, Palette.glassBottom)
-                    )
-                )
-                .border(1.dp, Palette.glassBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .liquidGlass(playerBackdrop, radius = 26)
         ) {
             when (tab) {
                 "Transcript" -> TranscriptPanel(
@@ -693,10 +710,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .background(
-                        Brush.verticalGradient(listOf(Palette.glassTop, Palette.glassBottom))
-                    )
-                    .border(1.dp, Palette.glassBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .liquidGlass(playerBackdrop, radius = 26, frosted = true)
             ) {
                 when (tab) {
                     "Transcript" -> TranscriptPanel(
