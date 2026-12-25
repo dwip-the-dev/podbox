@@ -12,10 +12,11 @@ PodBox at a transcribe endpoint you host yourself (a Cloudflare Worker is includ
 - **Home** — today's date, continue listening, your podcasts, new episodes with filters.
 - **Discover** — genre shelves pulled from Apple's public podcast directory (no key).
 - **Search** — podcast search, follow/unfollow.
-- **Sleep** — sleep timer with a gentle fade-out, playback speed, now playing.
 - **Library** — queue, favourites, subscriptions, recently played.
 - **Now Playing** — artwork, a real seek bar, ±10/30s, speed, sleep timer, and a bottom sheet
   with **Transcript**, **Queue** and **Show notes**.
+- **Profile & Settings** — tap the avatar in the top bar to edit your name, captions,
+  transcripts, storage and accent colour.
 - **Transcript** — time-synced to the playhead: the current paragraph is highlighted and the list
   scrolls with the audio. Tap any line to jump there.
 - **CC overlay** — the spoken line is drawn over the artwork while captions are enabled.

@@ -177,7 +177,7 @@ class AppState(context: Context) {
                     }
                 }
             }
-            latestEpisodes = episodes.sortedByDescending { it.pubDate }.take(60)
+            latestEpisodes = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
             feedLoading = false
         }
     }
@@ -214,21 +214,27 @@ class AppState(context: Context) {
         }
     }
 
+    private var searchJob: kotlinx.coroutines.Job? = null
+
     fun updateSearchQuery(query: String) {
         searchQuery = query
     }
 
     fun runSearch() {
         val q = searchQuery.trim()
-        if (q.isEmpty()) {
+        searchJob?.cancel()
+        if (q.length < 2) {
             searchResults = emptyList()
+            searching = false
             return
         }
-        scope.launch {
+        searchJob = scope.launch {
             searching = true
             val result = withContext(Dispatchers.IO) { Itunes.search(q, 40) }
-            searchResults = result
-            searching = false
+            if (searchQuery.trim() == q) {
+                searchResults = result
+                searching = false
+            }
         }
     }
 
@@ -238,7 +244,7 @@ class AppState(context: Context) {
         detailLoading = true
         scope.launch {
             val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl) }
-            detailEpisodes = feed?.episodes ?: emptyList()
+            detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
             detailLoading = false
         }
     }
@@ -335,7 +341,9 @@ class AppState(context: Context) {
 
     fun addToQueue(episode: Episode) {
         val updated = queue.toMutableList()
-        updated.add(episode)
+        if (updated.none { it.id == episode.id }) {
+            updated.add(episode)
+        }
         queue = updated
         store.saveQueue(updated)
     }

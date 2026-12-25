@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -182,9 +181,13 @@ fun Chip(
 }
 
 @Composable
-fun GradientAvatar(letter: String, size: Int = 38) {
+fun GradientAvatar(
+    letter: String,
+    size: Int = 38,
+    modifier: Modifier = Modifier,
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size.dp)
             .clip(CircleShape)
             .background(
@@ -490,7 +493,6 @@ fun MiniPlayer(onOpen: () -> Unit) {
 enum class PodBoxTab(val label: String, val icon: ImageVector, val route: String) {
     Home("Home", Icons.Rounded.Home, "home"),
     Discover("Discover", Icons.Rounded.Explore, "discover"),
-    Sleep("Sleep", Icons.Rounded.Nightlight, "sleep"),
     Search("Search", Icons.Rounded.Search, "search"),
     Library("Library", Icons.Rounded.LibraryMusic, "library"),
 }

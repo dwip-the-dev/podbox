@@ -68,8 +68,10 @@ fun SettingsScreen(
                         tint = Palette.text,
                     )
                 }
+                GradientAvatar(letter = name, size = 30)
+                Spacer(Modifier.size(10.dp))
                 Text(
-                    text = "Settings",
+                    text = "Profile & Settings",
                     style = MaterialTheme.typography.headlineSmall,
                     color = Palette.text,
                 )

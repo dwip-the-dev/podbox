@@ -43,13 +43,14 @@ object Itunes {
 
     private fun parseResults(body: String): List<Podcast> {
         val out = mutableListOf<Podcast>()
+        val seenFeeds = mutableSetOf<String>()
         try {
             val root = JSONObject(body)
             val results = root.optJSONArray("results") ?: return emptyList()
             for (i in 0 until results.length()) {
                 val o = results.optJSONObject(i) ?: continue
-                val feed = o.optString("feedUrl")
-                if (feed.isBlank()) continue
+                val feed = o.optString("feedUrl").trim()
+                if (feed.isBlank() || !seenFeeds.add(feed)) continue
                 out.add(
                     Podcast(
                         id = o.optString("collectionId", feed),
@@ -59,7 +60,7 @@ object Itunes {
                             o.optString("artworkUrl100").ifBlank { null }
                         },
                         feedUrl = feed,
-                        description = o.optString("genre").ifBlank { null }?.let { null },
+                        description = null,
                         genre = o.optString("primaryGenreName").ifBlank { null },
                     )
                 )

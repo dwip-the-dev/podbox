@@ -18,10 +18,140 @@ object Rss {
     data class Feed(val podcast: Podcast, val episodes: List<Episode>)
 
     fun parse(xml: String, feedUrl: String): Feed? {
-        return try {
+        val parsed = try {
             parseInternal(xml, feedUrl)
         } catch (_: Throwable) {
             null
+        }
+        if (parsed != null && parsed.episodes.isNotEmpty()) return parsed
+        // Some feeds contain malformed XML or entities that make a strict pull parser bail.
+        // Fall back to a tolerant tag scan so episodes still show up.
+        val fallback = try {
+            parseFallback(xml, feedUrl)
+        } catch (_: Throwable) {
+            null
+        }
+        return when {
+            fallback != null && fallback.episodes.isNotEmpty() -> fallback
+            parsed != null -> parsed
+            else -> fallback
+        }
+    }
+
+    private fun uniqueEpisodes(episodes: List<Episode>): List<Episode> {
+        val seen = mutableSetOf<String>()
+        return episodes.mapIndexed { index, ep ->
+            if (seen.add(ep.id)) ep
+            else ep.copy(id = "${ep.id}#$index")
+        }
+    }
+
+    private val itemBlockRegex = Regex("<item\\b[^>]*>([\\s\\S]*?)</item>", RegexOption.IGNORE_CASE)
+    private val attrRegex = Regex("([A-Za-z0-9_:.-]+)\\s*=\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)')")
+
+    private fun parseFallback(xml: String, feedUrl: String): Feed? {
+        val firstItem = xml.indexOf("<item", ignoreCase = true).let { if (it < 0) xml.length else it }
+        val head = xml.substring(0, firstItem)
+
+        fun tagText(block: String, name: String): String? {
+            val pattern = Regex("<$name\\b[^>]*>([\\s\\S]*?)</$name>", RegexOption.IGNORE_CASE)
+            return pattern.find(block)?.groupValues?.getOrNull(1)?.let { cleanText(it) }
+        }
+
+        fun tagAttrs(block: String, name: String): Map<String, String> {
+            val tag = Regex("<$name\\b[^>]*>", RegexOption.IGNORE_CASE).find(block)?.value ?: return emptyMap()
+            val out = mutableMapOf<String, String>()
+            attrRegex.findAll(tag).forEach { m ->
+                val key = m.groupValues[1].lowercase(Locale.ROOT)
+                val value = m.groupValues[2].ifEmpty { m.groupValues[3] }
+                out[key] = unescapeXml(value)
+            }
+            return out
+        }
+
+        val channelTitle = tagText(head, "title") ?: ""
+        val channelAuthor = tagText(head, "itunes:author") ?: tagText(head, "author") ?: ""
+        val channelImage = tagAttrs(head, "itunes:image")["href"]
+            ?: tagText(head, "image")?.let { Regex("<url>\\s*(.*?)\\s*</url>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1) }
+        val channelDesc = tagText(head, "description")
+        val channelGenre = tagAttrs(head, "itunes:category")["text"]
+
+        val episodes = mutableListOf<Episode>()
+        itemBlockRegex.findAll(xml).forEach { match ->
+            val block = match.groupValues[1]
+            val title = tagText(block, "title")?.takeIf { it.isNotBlank() } ?: "Episode"
+            val guid = tagText(block, "guid")
+            val enclosure = tagAttrs(block, "enclosure")["url"]
+            val media = tagAttrs(block, "media:content")["url"]
+            val audio = enclosure ?: media ?: return@forEach
+            val image = tagAttrs(block, "itunes:image")["href"]
+            val transcriptRefs = mutableListOf<TranscriptRef>()
+            Regex("<podcast:transcript\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(block).forEach { m ->
+                val attrs = mutableMapOf<String, String>()
+                attrRegex.findAll(m.value).forEach { a ->
+                    attrs[a.groupValues[1].lowercase(Locale.ROOT)] = a.groupValues[2].ifEmpty { a.groupValues[3] }
+                }
+                val url = attrs["url"]
+                if (!url.isNullOrBlank()) transcriptRefs.add(TranscriptRef(url, attrs["type"] ?: "text/vtt"))
+            }
+            val chapters = tagAttrs(block, "podcast:chapters")["url"]
+            val description = tagText(block, "description")
+                ?: tagText(block, "itunes:summary")
+                ?: tagText(block, "summary")
+            val baseId = guid?.takeIf { it.isNotBlank() } ?: audio
+            episodes.add(
+                Episode(
+                    id = baseId,
+                    podcastTitle = channelTitle.ifBlank { "Untitled podcast" },
+                    podcastArtwork = image ?: channelImage,
+                    title = title,
+                    description = description?.let { stripHtml(it).trim().ifBlank { null } },
+                    audioUrl = audio,
+                    pubDate = parseDate(tagText(block, "pubdate")),
+                    durationSec = parseDuration(tagText(block, "itunes:duration") ?: tagText(block, "duration")),
+                    transcripts = transcriptRefs,
+                    chaptersUrl = chapters,
+                )
+            )
+        }
+
+        if (channelTitle.isBlank() && episodes.isEmpty()) return null
+
+        val podcast = Podcast(
+            id = feedUrl,
+            title = channelTitle.ifBlank { "Untitled podcast" },
+            author = channelAuthor.ifBlank { channelDesc.orEmpty().take(60) },
+            artwork = channelImage,
+            feedUrl = feedUrl,
+            description = channelDesc?.let { stripHtml(it).trim().ifBlank { null } },
+            genre = channelGenre,
+        )
+        return Feed(podcast, uniqueEpisodes(episodes).sortedByDescending { it.pubDate })
+    }
+
+    private fun cleanText(raw: String): String {
+        var s = raw.trim()
+        s = s.removePrefix("<![CDATA[")
+        s = s.removeSuffix("]]>")
+        s = s.replace("<![CDATA[", "").replace("]]>", "")
+        return unescapeXml(s).trim()
+    }
+
+    private fun unescapeXml(raw: String): String {
+        var s = raw
+        s = s.replace("&amp;", "&")
+        s = s.replace("&quot;", "\"")
+        s = s.replace("&apos;", "'")
+        s = s.replace("&#39;", "'")
+        s = s.replace("&lt;", "<")
+        s = s.replace("&gt;", ">")
+        s = s.replace("&nbsp;", " ")
+        val numeric = Regex("&#x([0-9a-fA-F]+);|&#(\\d+);")
+        return numeric.replace(s) { m ->
+            val code = if (m.groupValues[1].isNotEmpty())
+                m.groupValues[1].toIntOrNull(16)
+            else m.groupValues[2].toIntOrNull()
+            if (code != null && code in 1..0x10FFFF) String(Character.toChars(code)) else m.value
         }
     }
 
@@ -179,7 +309,7 @@ object Rss {
             genre = channelGenre,
         )
 
-        return Feed(podcast, episodes.sortedByDescending { it.pubDate })
+        return Feed(podcast, uniqueEpisodes(episodes).sortedByDescending { it.pubDate })
     }
 
     private fun readText(parser: XmlPullParser): String {

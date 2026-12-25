@@ -46,7 +46,6 @@ import com.dwip.podbox.ui.PodBoxTheme
 import com.dwip.podbox.ui.PodcastDetailScreen
 import com.dwip.podbox.ui.SearchScreen
 import com.dwip.podbox.ui.SettingsScreen
-import com.dwip.podbox.ui.SleepScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -134,7 +133,6 @@ private fun PodBoxRoot(app: AppState) {
                                 showDetail = true
                             },
                         )
-                        PodBoxTab.Sleep -> SleepScreen(app = app)
                         PodBoxTab.Search -> SearchScreen(
                             app = app,
                             onOpenPodcast = { podcast ->
@@ -149,6 +147,7 @@ private fun PodBoxRoot(app: AppState) {
                                 showDetail = true
                             },
                             onOpenPlayer = { showPlayer = true },
+                            onOpenSettings = { showSettings = true },
                         )
                     }
                 }

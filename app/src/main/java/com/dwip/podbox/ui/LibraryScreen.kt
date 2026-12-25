@@ -47,6 +47,7 @@ fun LibraryScreen(
     app: AppState,
     onOpenPodcast: (Podcast) -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val playerUi by PlayerHub.ui.collectAsState()
 
@@ -64,7 +65,12 @@ fun LibraryScreen(
                         color = Palette.text,
                         modifier = Modifier.weight(1f),
                     )
-                    GradientAvatar(letter = app.userName)
+                    GradientAvatar(
+                        letter = app.userName,
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable(onClick = onOpenSettings),
+                    )
                 }
                 Spacer(Modifier.height(18.dp))
 

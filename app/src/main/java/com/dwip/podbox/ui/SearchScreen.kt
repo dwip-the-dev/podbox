@@ -56,6 +56,8 @@ fun SearchScreen(
         if (query.trim().length >= 2) {
             delay(350)
             app.runSearch()
+        } else {
+            app.runSearch()
         }
     }
 

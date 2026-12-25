@@ -16,14 +16,7 @@ object Net {
     suspend fun getText(url: String, timeoutMs: Int = 25_000): String? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept", "*/*")
-            }
-            if (conn.responseCode !in 200..299) return@withContext null
+            conn = openFollowing(url, timeoutMs) ?: return@withContext null
             conn.inputStream.bufferedReader().use(BufferedReader::readText)
         } catch (_: Throwable) {
             null
@@ -35,19 +28,46 @@ object Net {
     suspend fun getBytes(url: String, timeoutMs: Int = 25_000): ByteArray? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", UA)
-            }
-            if (conn.responseCode !in 200..299) return@withContext null
+            conn = openFollowing(url, timeoutMs) ?: return@withContext null
             conn.inputStream.use { it.readBytes() }
         } catch (_: Throwable) {
             null
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Opens a connection and follows redirects manually so cross-protocol hops
+     * (http -> https, common in podcast feeds) work on Android.
+     */
+    private fun openFollowing(url: String, timeoutMs: Int): HttpURLConnection? {
+        var current = url
+        var hops = 0
+        while (hops <= 5) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml, audio/*, */*")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) return null
+                current = URL(URL(current), location).toString()
+                hops++
+                continue
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            return conn
+        }
+        return null
     }
 
     /**
@@ -61,13 +81,8 @@ object Net {
     ): Boolean = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 25_000
-                readTimeout = 60_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", UA)
-            }
-            if (conn.responseCode !in 200..299) return@withContext false
+            conn = openFollowing(url, 25_000) ?: return@withContext false
+            conn.readTimeout = 60_000
             val total = conn.contentLengthLong
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".part")
