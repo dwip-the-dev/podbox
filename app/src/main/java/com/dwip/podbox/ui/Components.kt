@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -224,7 +225,7 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = TextStyles.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            style = TextStyles.headlineSmall.copy(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
             color = Palette.text,
         )
         if (actionLabel != null && onAction != null) {
@@ -257,18 +258,13 @@ fun Chip(
     modifier: Modifier = Modifier,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (selected) Palette.primary.copy(alpha = 0.24f) else Palette.card.copy(alpha = 0.72f),
-        animationSpec = tween(220),
+        targetValue = if (selected) Palette.text else Color.White.copy(alpha = 0.10f),
+        animationSpec = tween(200),
         label = "chipBg",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) Palette.primary.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.08f),
-        animationSpec = tween(220),
-        label = "chipBorder",
-    )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Palette.text else Palette.textDim,
-        animationSpec = tween(220),
+        targetValue = if (selected) Palette.background else Palette.text.copy(alpha = 0.86f),
+        animationSpec = tween(200),
         label = "chipText",
     )
     Box(
@@ -276,8 +272,7 @@ fun Chip(
             .bouncyClickable(onClick = onClick, pressedScale = 0.93f)
             .clip(CircleShape)
             .background(bg)
-            .border(width = 1.dp, color = borderColor, shape = CircleShape)
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .padding(horizontal = 15.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
@@ -520,7 +515,7 @@ fun EpisodeRow(
 // ----------------------------------------------------------------- mini player
 
 @Composable
-fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
+fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null, onNext: (() -> Unit)? = null) {
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode ?: return
     val fraction = if (ui.durationMs > 0) (ui.positionMs / ui.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -568,15 +563,6 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
             .bouncyClickable(onClick = onOpen, pressedScale = 0.985f)
     ) {
         Column {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 7.dp, bottom = 1.dp)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.16f))
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -622,6 +608,22 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (onNext != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .bouncyClickable(onClick = onNext, pressedScale = 0.86f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next",
+                            tint = Palette.text.copy(alpha = 0.88f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(38.dp)
@@ -659,7 +661,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
 
 enum class PodBoxTab(val label: String, val icon: ImageVector, val route: String) {
     Home("Home", Icons.Rounded.Home, "home"),
-    Discover("Discover", Icons.Rounded.Explore, "discover"),
+    Discover("Explore", Icons.Rounded.Explore, "discover"),
     Search("Search", Icons.Rounded.Search, "search"),
     Library("Library", Icons.Rounded.LibraryMusic, "library"),
 }
@@ -705,8 +707,8 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
                     .fillMaxHeight()
                     .padding(vertical = 1.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Palette.primary.copy(alpha = 0.20f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
             )
             Row(
                 modifier = Modifier

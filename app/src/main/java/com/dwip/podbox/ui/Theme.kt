@@ -52,7 +52,7 @@ object Palette {
     val amber = Color(0xFFF2C46B)
 }
 
-private val PodBoxColors = darkColorScheme(
+private fun podBoxColors() = darkColorScheme(
     primary = Palette.primary,
     onPrimary = Palette.onPrimary,
     primaryContainer = Palette.primaryDim,
@@ -145,7 +145,7 @@ fun PodBoxTheme(content: @Composable () -> Unit) {
     // The design is dark-only; the device setting is read so the code stays explicit.
     @Suppress("UNUSED_VARIABLE") val dark = isSystemInDarkTheme()
     MaterialTheme(
-        colorScheme = PodBoxColors,
+        colorScheme = podBoxColors(),
         typography = PodBoxType,
         content = content,
     )

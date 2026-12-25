@@ -395,6 +395,21 @@ class AppState(context: Context) {
         }
     }
 
+    /** Mini-player skip: play the queued episode, else the next fresh episode after the current one. */
+    fun skipNext() {
+        val next = queue.firstOrNull()
+        if (next != null) {
+            removeFromQueue(next)
+            play(next)
+            return
+        }
+        val current = PlayerHub.ui.value.episode
+        val pool = latestEpisodes
+        if (pool.isEmpty()) return
+        val idx = pool.indexOfFirst { it.id == current?.id }
+        play(pool[(idx + 1).mod(pool.size)])
+    }
+
     fun toggleFavourite(episode: Episode) {
         store.toggleFavourite(episode.id)
         favourites = store.favourites()

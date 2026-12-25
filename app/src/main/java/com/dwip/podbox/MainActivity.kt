@@ -178,7 +178,7 @@ private fun PodBoxRoot(app: AppState) {
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     Column(modifier = Modifier.navigationBarsPadding()) {
-                        MiniPlayer(onOpen = { showPlayer = true }, backdrop = glassBackdrop)
+                        MiniPlayer(onOpen = { showPlayer = true }, backdrop = glassBackdrop, onNext = { app.skipNext() })
                         PodBoxBottomBar(
                             current = tab,
                             onSelect = { tab = it },
