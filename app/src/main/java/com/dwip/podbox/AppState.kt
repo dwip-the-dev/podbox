@@ -372,6 +372,21 @@ class AppState(context: Context) {
         store.saveDownloads(downloads)
     }
 
+    /** One-tap download button: downloads when missing, removes the file when already saved. */
+    fun toggleDownload(episode: Episode) {
+        val state = com.dwip.podbox.data.Downloads.states.value[episode.id]
+        val saved = downloads.any { it.id == episode.id } ||
+            com.dwip.podbox.data.Downloads.isDownloaded(appContext, episode.id) ||
+            state?.status == com.dwip.podbox.data.DownloadStatus.DONE
+        if (saved) deleteDownload(episode) else download(episode)
+    }
+
+    fun playNext(episode: Episode) {
+        val updated = queue.filterNot { it.id == episode.id }
+        queue = listOf(episode) + updated
+        store.saveQueue(queue)
+    }
+
     fun addToQueue(episode: Episode) {
         val updated = queue.toMutableList()
         if (updated.none { it.id == episode.id }) {

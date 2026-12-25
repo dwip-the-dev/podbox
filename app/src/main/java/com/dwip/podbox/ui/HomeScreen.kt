@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,12 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,10 +57,72 @@ import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.play.PlayerHub
 import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+private sealed interface EndlessRow {
+    val key: String
+    data class EpisodesBlock(
+        override val key: String,
+        val title: String,
+        val items: List<Episode>,
+    ) : EndlessRow
+    data class PodcastShelf(
+        override val key: String,
+        val title: String,
+        val podcasts: List<Podcast>,
+    ) : EndlessRow
+    data class PodcastListBlock(
+        override val key: String,
+        val title: String,
+        val podcasts: List<Podcast>,
+    ) : EndlessRow
+}
+
+private fun buildEndlessRows(
+    pages: Int,
+    pool: List<Episode>,
+    podcasts: List<Podcast>,
+): List<EndlessRow> {
+    val rows = mutableListOf<EndlessRow>()
+    val shelfTitles = listOf(
+        "Random recommendations",
+        "More shows for you",
+        "Your library, reshuffled",
+        "Fresh discoveries",
+        "Because you listen to podcasts",
+    )
+    for (page in 0 until pages) {
+        if (pool.isNotEmpty()) {
+            val eps = pool.shuffled(Random(page * 31 + 11)).take(5)
+            rows += EndlessRow.EpisodesBlock(
+                key = "endless_eps_$page",
+                title = if (page == 0) "More episodes for you" else "Recommended for you",
+                items = eps,
+            )
+        }
+        if (podcasts.isNotEmpty()) {
+            val shelf = podcasts.shuffled(Random(page * 17 + 5)).take(12)
+            rows += EndlessRow.PodcastShelf(
+                key = "endless_shelf_$page",
+                title = shelfTitles[page % shelfTitles.size],
+                podcasts = shelf,
+            )
+        }
+        if (pool.isEmpty() && podcasts.isNotEmpty()) {
+            val list = podcasts.shuffled(Random(page * 13 + 2)).take(6)
+            rows += EndlessRow.PodcastListBlock(
+                key = "endless_list_$page",
+                title = "Discover something new",
+                podcasts = list,
+            )
+        }
+    }
+    return rows
+}
 
 /**
- * Home feed laid out like BitChord's player: bold wordmark header, mood chips,
- * a tall Top Picks shelf, a two-column-per-page Recents pager and glass shelves.
+ * Endless Home feed: wordmark header, mood chips, tall Top Picks and an infinite
+ * mix of episode recommendations and reshuffled shows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +138,7 @@ fun HomeScreen(
     val playerUi by PlayerHub.ui.collectAsState()
     var filter by remember { mutableStateOf("All") }
     var selectedChip by remember { mutableStateOf<String?>(null) }
-    var showWrapped by remember { mutableStateOf(false) }
+    var endlessPages by remember { mutableStateOf(1) }
 
     val episodes = app.latestEpisodes
     val filtered = remember(episodes, filter) {
@@ -91,7 +151,6 @@ fun HomeScreen(
     }
 
     val topPicks = remember(episodes) { episodes.take(10) }
-    val recents = remember(episodes) { episodes.distinctBy { it.id }.take(24) }
     val chipNames = remember(app.interests, app.discover) {
         (app.interests.ifEmpty { app.discover.keys.toList() })
             .distinctBy { it.lowercase() }
@@ -116,21 +175,31 @@ fun HomeScreen(
         combined.addAll(fromSubs.filter { it.id != last?.id })
         combined.filter { it.id != upNext?.id }.take(8)
     }
-    val browseShelves = remember(app.discover, app.discoverExtra) {
-        app.discover.entries.map { it.key to it.value } + app.discoverExtra
+
+    val episodePool = remember(episodes, app.downloads) {
+        (episodes + app.downloads).distinctBy { it.id }
+    }
+    val podcastPool = remember(app.subscriptions, app.discover, app.discoverExtra) {
+        (app.subscriptions + app.discover.values.flatten() + app.discoverExtra.flatMap { it.second })
+            .distinctBy { it.feedUrl }
+    }
+    val endlessRows = remember(endlessPages, episodePool, podcastPool) {
+        buildEndlessRows(endlessPages, episodePool, podcastPool)
     }
     val showGoTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 3 }
     }
-    val nearBottom by remember {
-        derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && last >= total - 3
+
+    LaunchedEffect(listState, endlessPages) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) to layout.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            if (total > 0 && lastVisible >= total - 3) {
+                endlessPages += 1
+                app.loadMoreDiscover()
+            }
         }
-    }
-    LaunchedEffect(nearBottom) {
-        if (nearBottom) app.loadMoreDiscover()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -158,8 +227,6 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PodBoxWordmark()
-                            Spacer(Modifier.width(10.dp))
-                            ReplayPill(onClick = { showWrapped = true })
                         }
                         GradientAvatar(
                             letter = app.userName,
@@ -263,38 +330,6 @@ fun HomeScreen(
                         }
                     }
 
-                    // -------------------------------------------------- recents
-                    if (recents.isNotEmpty()) {
-                        item(key = "recents") {
-                            RecentShelf(
-                                episodes = recents,
-                                currentId = playerUi.episode?.id,
-                                isPlaying = playerUi.isPlaying,
-                                progressFor = { app.store.progressFor(it.id) },
-                                onClick = { ep -> app.play(ep); onOpenPlayer() },
-                            )
-                        }
-                    } else if (app.feedLoading) {
-                        item(key = "recents_loading") {
-                            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                                ShimmerBox(modifier = Modifier.width(120.dp).height(22.dp), radius = 8)
-                                Spacer(Modifier.height(14.dp))
-                                repeat(4) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        ShimmerBox(modifier = Modifier.size(48.dp), radius = 7)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.75f).height(14.dp), radius = 5)
-                                            Spacer(Modifier.height(6.dp))
-                                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.45f).height(11.dp), radius = 5)
-                                        }
-                                    }
-                                    Spacer(Modifier.height(14.dp))
-                                }
-                            }
-                        }
-                    }
-
                     // -------------------------------------------------- continue listening
                     if (continueEpisodes.isNotEmpty()) {
                         item(key = "continue") {
@@ -389,7 +424,7 @@ fun HomeScreen(
                                 else app.store.progressFor(episode.id),
                                 onPlay = { app.play(episode); onOpenPlayer() },
                                 onClick = { app.play(episode); onOpenPlayer() },
-                                onDownload = { app.download(episode) },
+                                onDownload = { app.toggleDownload(episode) },
                                 played = app.played.contains(episode.id),
                                 onTogglePlayed = { app.togglePlayed(episode) },
                                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -406,21 +441,35 @@ fun HomeScreen(
                         }
                     }
 
-                    // -------------------------------------------------- explore shelves (endless)
-                    if (browseShelves.isNotEmpty()) {
-                        item(key = "explore_header") {
-                            Spacer(Modifier.height(20.dp))
-                            SectionHeader(
-                                title = "Explore More",
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                            )
-                        }
-                        browseShelves.forEach { (genre, podcasts) ->
-                            item(key = "browse_$genre") {
-                                Column(Modifier.padding(bottom = 26.dp)) {
-                                    Spacer(Modifier.height(14.dp))
+                    // -------------------------------------------------- endless feed
+                    items(endlessRows, key = { it.key }) { row ->
+                        when (row) {
+                            is EndlessRow.EpisodesBlock -> {
+                                Column(Modifier.padding(bottom = 8.dp)) {
                                     SectionHeader(
-                                        title = "Top in $genre",
+                                        title = row.title,
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    row.items.forEach { ep ->
+                                        EpisodeRow(
+                                            episode = ep,
+                                            progressMs = if (playerUi.episode?.id == ep.id) playerUi.positionMs
+                                            else app.store.progressFor(ep.id),
+                                            onPlay = { app.play(ep); onOpenPlayer() },
+                                            onClick = { app.play(ep); onOpenPlayer() },
+                                            onDownload = { app.toggleDownload(ep) },
+                                            played = app.played.contains(ep.id),
+                                            onTogglePlayed = { app.togglePlayed(ep) },
+                                            modifier = Modifier.padding(horizontal = 20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            is EndlessRow.PodcastShelf -> {
+                                Column(Modifier.padding(bottom = 26.dp)) {
+                                    SectionHeader(
+                                        title = row.title,
                                         modifier = Modifier.padding(horizontal = 20.dp),
                                     )
                                     Spacer(Modifier.height(12.dp))
@@ -428,18 +477,35 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = 20.dp),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
-                                        items(podcasts.take(12), key = { "browse_${genre}_${it.feedUrl}" }) { podcast ->
+                                        items(row.podcasts, key = { "shelf_${row.key}_${it.feedUrl}" }) { podcast ->
                                             PodcastTile(
                                                 podcast = podcast,
                                                 onClick = { onOpenPodcast(podcast) },
+                                                tileSize = 104,
                                             )
                                         }
+                                    }
+                                }
+                            }
+                            is EndlessRow.PodcastListBlock -> {
+                                Column(Modifier.padding(bottom = 8.dp)) {
+                                    SectionHeader(
+                                        title = row.title,
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                    row.podcasts.forEach { podcast ->
+                                        PodcastListRow(
+                                            podcast = podcast,
+                                            onClick = { onOpenPodcast(podcast) },
+                                            modifier = Modifier.padding(horizontal = 20.dp),
+                                        )
                                     }
                                 }
                             }
                         }
                     }
 
+                    // -------------------------------------------------- loading tail
                     item(key = "tail") {
                         if (app.discoverMoreLoading) {
                             Row(
@@ -471,34 +537,6 @@ fun HomeScreen(
                 .padding(end = 18.dp, bottom = 152.dp),
         )
     }
-
-    if (showWrapped) {
-        AlertDialog(
-            onDismissRequest = { showWrapped = false },
-            containerColor = Palette.card,
-            titleContentColor = Palette.text,
-            textContentColor = Palette.textDim,
-            title = { Text("Your 2026, wrapped", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    WrappedStat("Shows in your feed", app.subscriptions.size.toString())
-                    WrappedStat("Episodes finished", app.played.size.toString())
-                    WrappedStat("Saved favourites", app.favourites.size.toString())
-                    WrappedStat("Downloads ready", app.downloads.size.toString())
-                    Text(
-                        text = "Keep listening — your year in podcasts is still being written.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.textDim,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showWrapped = false }) {
-                    Text("Done", color = Palette.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-        )
-    }
 }
 
 @Composable
@@ -526,37 +564,6 @@ private fun PodBoxWordmark() {
             fontSize = 26.sp,
             letterSpacing = (-1).sp,
         )
-    }
-}
-
-@Composable
-private fun ReplayPill(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .bouncyClickable(onClick = onClick, pressedScale = 0.92f)
-            .clip(CircleShape)
-            .background(Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep)))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = "REPLAY '26",
-            color = Palette.onPrimary,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 10.sp,
-            letterSpacing = 0.7.sp,
-        )
-    }
-}
-
-@Composable
-private fun WrappedStat(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.textDim)
-        Text(value, style = MaterialTheme.typography.titleMedium, color = Palette.text)
     }
 }
 
@@ -649,127 +656,6 @@ private fun TopPickCard(
                     maxLines = 1,
                 )
             }
-        }
-    }
-}
-
-/** Recents as horizontal pages of four compact rows, like BitChord's shelf. */
-@Composable
-private fun RecentShelf(
-    episodes: List<Episode>,
-    currentId: String?,
-    isPlaying: Boolean,
-    progressFor: (Episode) -> Long,
-    onClick: (Episode) -> Unit,
-) {
-    Column(Modifier.padding(bottom = 26.dp)) {
-        SectionHeader(
-            title = "Recents",
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columnWidth = (maxWidth - 96.dp).coerceAtLeast(220.dp)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(episodes.chunked(4)) { columnEpisodes ->
-                    Column(Modifier.width(columnWidth)) {
-                        columnEpisodes.forEach { ep ->
-                            RecentTrackRow(
-                                episode = ep,
-                                isCurrent = ep.id == currentId,
-                                isPlaying = ep.id == currentId && isPlaying,
-                                progressMs = progressFor(ep),
-                                onClick = { onClick(ep) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentTrackRow(
-    episode: Episode,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-    progressMs: Long,
-    onClick: () -> Unit,
-) {
-    val fraction = if (episode.durationSec > 0) {
-        (progressMs / (episode.durationSec * 1000f)).coerceIn(0f, 1f)
-    } else 0f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bouncyClickable(onClick = onClick, pressedScale = 0.985f)
-            .padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Palette.cardHigh)
-                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(7.dp))
-        ) {
-            if (!episode.podcastArtwork.isNullOrBlank()) {
-                AsyncImage(
-                    model = episode.podcastArtwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            if (isCurrent) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            if (fraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(fraction)
-                        .height(2.dp)
-                        .background(Palette.primary)
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = episode.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) Palette.primary else Palette.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = buildString {
-                    append(episode.podcastTitle)
-                    val dur = formatDuration(episode.durationSec)
-                    if (dur.isNotEmpty()) append(" · $dur")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = Palette.textDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

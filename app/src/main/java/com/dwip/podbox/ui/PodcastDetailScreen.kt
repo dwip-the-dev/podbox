@@ -23,10 +23,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
+import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.play.PlayerHub
 
@@ -60,6 +63,7 @@ fun PodcastDetailScreen(
     val playerUi by PlayerHub.ui.collectAsState()
     var sort by remember { mutableStateOf(sortOptions.first()) }
     var episodeQuery by remember { mutableStateOf("") }
+    var menuEpisode by remember { mutableStateOf<Episode?>(null) }
 
     if (podcast == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -269,7 +273,8 @@ fun PodcastDetailScreen(
                 onPlay = { app.play(episode); onOpenPlayer() },
                 onClick = { app.play(episode); onOpenPlayer() },
                 onQueue = { app.addToQueue(episode) },
-                onDownload = { app.download(episode) },
+                onMore = { menuEpisode = episode },
+                onDownload = { app.toggleDownload(episode) },
                 played = app.played.contains(episode.id),
                 onTogglePlayed = { app.togglePlayed(episode) },
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -306,4 +311,60 @@ fun PodcastDetailScreen(
             }
         }
     }
+
+    val selected = menuEpisode
+    if (selected != null) {
+        val downloaded = app.downloads.any { it.id == selected.id }
+        AlertDialog(
+            onDismissRequest = { menuEpisode = null },
+            containerColor = Palette.card,
+            titleContentColor = Palette.text,
+            title = {
+                Text(
+                    text = selected.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                Column {
+                    EpisodeMenuAction("Play next") {
+                        app.playNext(selected)
+                        menuEpisode = null
+                    }
+                    EpisodeMenuAction("Add to queue") {
+                        app.addToQueue(selected)
+                        menuEpisode = null
+                    }
+                    EpisodeMenuAction(if (app.played.contains(selected.id)) "Mark as unplayed" else "Mark as played") {
+                        app.togglePlayed(selected)
+                        menuEpisode = null
+                    }
+                    EpisodeMenuAction(if (downloaded) "Remove download" else "Download episode") {
+                        app.toggleDownload(selected)
+                        menuEpisode = null
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { menuEpisode = null }) {
+                    Text("Close", color = Palette.primary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EpisodeMenuAction(label: String, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        color = Palette.text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyClickable(onClick = onClick, pressedScale = 0.98f)
+            .padding(vertical = 12.dp),
+    )
 }

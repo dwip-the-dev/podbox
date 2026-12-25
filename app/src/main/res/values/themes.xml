@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#FF08080D</color>
-    <color name="ic_launcher_background">#FF7A5CF0</color>
+    <color name="ic_launcher_background">#FF07070C</color>
 
     <style name="Theme.PodBox" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntOffset
@@ -397,6 +399,7 @@ fun EpisodeRow(
     onPlay: () -> Unit,
     onClick: () -> Unit,
     onQueue: (() -> Unit)? = null,
+    onMore: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
     played: Boolean = false,
     onTogglePlayed: (() -> Unit)? = null,
@@ -488,21 +491,34 @@ fun EpisodeRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onDownload != null) {
                     val downloadState = Downloads.states.collectAsState().value[episode.id]
-                    val downloaded = downloadState?.status == DownloadStatus.DONE
+                    val context = LocalContext.current
+                    val downloaded = downloadState?.status == DownloadStatus.DONE ||
+                        Downloads.isDownloaded(context, episode.id)
+                    val running = downloadState?.status == DownloadStatus.RUNNING ||
+                        downloadState?.status == DownloadStatus.QUEUED
                     IconButton(onClick = onDownload, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                            contentDescription = "Download",
-                            tint = if (downloaded) Palette.primary else Palette.textFaint,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        when {
+                            running -> CircularProgressIndicator(
+                                progress = { (downloadState?.progress ?: 0f).coerceIn(0f, 1f) },
+                                modifier = Modifier.size(18.dp),
+                                color = Palette.primary,
+                                strokeWidth = 2.dp,
+                            )
+                            else -> Icon(
+                                imageVector = if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                contentDescription = if (downloaded) "Remove download" else "Download",
+                                tint = if (downloaded) Palette.primary else Palette.textFaint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
-                if (onQueue != null) {
-                    IconButton(onClick = onQueue, modifier = Modifier.size(36.dp)) {
+                val moreAction = onMore ?: onQueue
+                if (moreAction != null) {
+                    IconButton(onClick = moreAction, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Add to queue",
+                            contentDescription = "More actions",
                             tint = Palette.textFaint,
                         )
                     }
