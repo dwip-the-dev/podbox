@@ -28,8 +28,10 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -123,6 +125,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class PlayerMode { MAIN, TRANSCRIPT, CHAPTERS, QUEUE }
@@ -131,7 +134,7 @@ private enum class PlayerMode { MAIN, TRANSCRIPT, CHAPTERS, QUEUE }
 private const val SLIDE_STIFFNESS = 195f
 private const val SLIDE_DAMPING = 1f
 private val sheetSpring = spring<Float>(dampingRatio = SLIDE_DAMPING, stiffness = SLIDE_STIFFNESS)
-private val sheetSlide = spring<Int>(dampingRatio = SLIDE_DAMPING, stiffness = SLIDE_STIFFNESS)
+private val sheetSlide = spring<IntOffset>(dampingRatio = SLIDE_DAMPING, stiffness = SLIDE_STIFFNESS)
 
 @Composable
 fun PlayerScreen(
@@ -1351,7 +1354,7 @@ private fun BoxScope.AudioOutputSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(speeds) { s ->
-                val selected = kotlin.math.abs(speed - s) < 0.01f
+                val selected = abs(speed - s) < 0.01f
                 Box(
                     modifier = Modifier
                         .height(36.dp)
