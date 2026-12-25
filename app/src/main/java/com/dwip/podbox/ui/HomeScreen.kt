@@ -1,7 +1,9 @@
 package com.dwip.podbox.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +20,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,13 +75,17 @@ fun HomeScreen(
         }
     }
 
-    val continueEpisodes = remember(episodes, playerUi.episode) {
+    val upNext = playerUi.episode ?: app.store.lastEpisode() ?: episodes.firstOrNull()
+    val continueEpisodes = remember(episodes, playerUi.episode, playerUi.positionMs) {
         val fromSubs = episodes.filter { app.store.progressFor(it.id) > 0 }
         val last = playerUi.episode ?: app.store.lastEpisode()
         val combined = mutableListOf<Episode>()
         if (last != null) combined.add(last)
         combined.addAll(fromSubs.filter { it.id != last?.id })
-        combined.take(8)
+        combined.filter { it.id != upNext?.id }.take(8)
+    }
+    val browseShelves = remember(app.discover) {
+        app.discover.entries.take(2)
     }
 
     PullToRefreshBox(
@@ -85,171 +93,347 @@ fun HomeScreen(
         onRefresh = { app.refreshSubscriptions() },
         modifier = Modifier.fillMaxSize(),
     ) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 140.dp),
-    ) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = formatDayHeader(),
-                            style = TextStyles.labelLarge,
-                            color = Palette.textDim,
-                            letterSpacing = 1.4.sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Today",
-                            style = androidx.compose.material3.MaterialTheme.typography.displaySmall,
-                            color = Palette.text,
-                        )
-                        Text(
-                            text = "Hello, ${app.userName}",
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                            color = Palette.primary.copy(alpha = 0.85f),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 150.dp),
+        ) {
+            // ------------------------------------------------------ header
+            item {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = formatDayHeader(),
+                                style = TextStyles.labelLarge,
+                                color = Palette.textDim,
+                                letterSpacing = 1.4.sp,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Listen Now",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = Palette.text,
+                            )
+                            Text(
+                                text = "Hello, ${app.userName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Palette.primary.copy(alpha = 0.85f),
+                            )
+                        }
+                        GradientAvatar(
+                            letter = app.userName,
+                            size = 42,
+                            modifier = Modifier.bouncyClickable(onClick = onOpenSettings, pressedScale = 0.92f),
                         )
                     }
-                    GradientAvatar(
-                        letter = app.userName,
-                        size = 42,
-                        modifier = Modifier.bouncyClickable(onClick = onOpenSettings, pressedScale = 0.92f),
-                    )
+                    Spacer(Modifier.height(18.dp))
                 }
-                Spacer(Modifier.height(20.dp))
             }
-        }
 
-        // ------------------------------------------------------ continue listening
-        if (continueEpisodes.isNotEmpty()) {
+            // ------------------------------------------------------ up next hero
+            if (upNext != null) {
+                item {
+                    Column {
+                        SectionHeader(
+                            title = "Up Next",
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        UpNextHero(
+                            episode = upNext,
+                            progressMs = playerUi.positionMs.takeIf { playerUi.episode?.id == upNext.id }
+                                ?: app.store.progressFor(upNext.id),
+                            isPlaying = playerUi.episode?.id == upNext.id && playerUi.isPlaying,
+                            onClick = { app.play(upNext); onOpenPlayer() },
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            }
+
+            // ------------------------------------------------------ your shows
+            if (app.subscriptions.isNotEmpty()) {
+                item {
+                    Column {
+                        SectionHeader(
+                            title = "Your Shows",
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(app.subscriptions, key = { it.feedUrl }) { podcast ->
+                                PodcastTile(
+                                    podcast = podcast,
+                                    onClick = { onOpenPodcast(podcast) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            } else if (!app.feedLoading) {
+                item {
+                    EmptyStateCard(
+                        title = "Start your library",
+                        body = "Follow a few podcasts and their newest episodes will land here, just like Apple Podcasts.",
+                        actionLabel = "Find podcasts",
+                        onAction = onGoSearch,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+
+            // ------------------------------------------------------ continue listening
+            if (continueEpisodes.isNotEmpty()) {
+                item {
+                    Column {
+                        SectionHeader(
+                            title = "Continue Listening",
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(continueEpisodes, key = { it.id }) { ep ->
+                                ContinueCard(
+                                    episode = ep,
+                                    progressMs = playerUi.positionMs.takeIf { playerUi.episode?.id == ep.id }
+                                        ?: app.store.progressFor(ep.id),
+                                    isPlaying = playerUi.episode?.id == ep.id && playerUi.isPlaying,
+                                    onClick = { app.play(ep); onOpenPlayer() },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            }
+
+            // ------------------------------------------------------ latest episodes
             item {
                 Column {
                     SectionHeader(
-                        title = "Continue listening",
+                        title = "Latest Episodes",
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(continueEpisodes, key = { it.id }) { ep ->
-                            ContinueCard(
-                                episode = ep,
-                                progressMs = playerUi.positionMs.takeIf { playerUi.episode?.id == ep.id }
-                                    ?: app.store.progressFor(ep.id),
-                                isPlaying = playerUi.episode?.id == ep.id && playerUi.isPlaying,
-                                onClick = { app.play(ep); onOpenPlayer() },
+                        items(listOf("All", "New", "In progress", "Not played")) { label ->
+                            Chip(
+                                label = label,
+                                selected = filter == label,
+                                onClick = { filter = label },
                             )
                         }
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
-            }
-        }
-
-        // ------------------------------------------------------ your podcasts
-        if (app.subscriptions.isNotEmpty()) {
-            item {
-                Column {
-                    SectionHeader(
-                        title = "Your podcasts",
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        actionLabel = "All",
-                    ) {
                     }
                     Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        items(app.subscriptions, key = { it.feedUrl }) { podcast ->
-                            PodcastTile(
-                                podcast = podcast,
-                                onClick = { onOpenPodcast(podcast) },
+                }
+            }
+
+            if (app.feedLoading && episodes.isEmpty()) {
+                items(4) {
+                    ShimmerBox(
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .height(88.dp),
+                        radius = 18,
+                    )
+                }
+            }
+
+            if (filtered.isNotEmpty()) {
+                items(filtered, key = { it.id }) { episode ->
+                    EpisodeRow(
+                        episode = episode,
+                        progressMs = if (playerUi.episode?.id == episode.id) playerUi.positionMs
+                        else app.store.progressFor(episode.id),
+                        onPlay = { app.play(episode); onOpenPlayer() },
+                        onClick = { app.play(episode); onOpenPlayer() },
+                        onDownload = { app.download(episode) },
+                        played = app.played.contains(episode.id),
+                        onTogglePlayed = { app.togglePlayed(episode) },
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                }
+            } else if (episodes.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Nothing matches this filter.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.textDim,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
+                }
+            }
+
+            // ------------------------------------------------------ browse shelves
+            if (browseShelves.isNotEmpty()) {
+                browseShelves.forEach { (genre, podcasts) ->
+                    item(key = "browse_$genre") {
+                        Column {
+                            Spacer(Modifier.height(24.dp))
+                            SectionHeader(
+                                title = "Top in $genre",
+                                modifier = Modifier.padding(horizontal = 20.dp),
                             )
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                items(podcasts.take(10), key = { "browse_${genre}_${it.feedUrl}" }) { podcast ->
+                                    PodcastTile(
+                                        podcast = podcast,
+                                        onClick = { onOpenPodcast(podcast) },
+                                    )
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
                 }
-            }
-        } else {
-            item {
-                EmptyStateCard(
-                    title = "Nothing here yet",
-                    body = "Follow a few podcasts and their newest episodes show up right here.",
-                    actionLabel = "Find podcasts",
-                    onAction = onGoSearch,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-
-        // ------------------------------------------------------ new episodes
-        item {
-            Column {
-                SectionHeader(
-                    title = "New episodes",
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(listOf("All", "New", "In progress", "Not played")) { label ->
-                        Chip(
-                            label = label,
-                            selected = filter == label,
-                            onClick = { filter = label },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        if (app.feedLoading && episodes.isEmpty()) {
-            items(4) {
-                ShimmerBox(
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .fillMaxWidth()
-                        .height(88.dp),
-                    radius = 16,
-                )
-            }
-        }
-
-        if (filtered.isNotEmpty()) {
-            items(filtered, key = { it.id }) { episode ->
-                EpisodeRow(
-                    episode = episode,
-                    progressMs = if (playerUi.episode?.id == episode.id) playerUi.positionMs
-                    else app.store.progressFor(episode.id),
-                    onPlay = { app.play(episode); onOpenPlayer() },
-                    onClick = { app.play(episode); onOpenPlayer() },
-                    onDownload = { app.download(episode) },
-                    played = app.played.contains(episode.id),
-                    onTogglePlayed = { app.togglePlayed(episode) },
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-            }
-        } else if (episodes.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Nothing matches this filter.",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                    color = Palette.textDim,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
             }
         }
     }
+}
+
+@Composable
+private fun UpNextHero(
+    episode: Episode,
+    progressMs: Long,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val durationMs = (episode.durationSec * 1000).coerceAtLeast(1L)
+    val fraction = (progressMs / durationMs.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(260),
+        label = "upNextProgress",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(204.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .bouncyClickable(onClick = onClick, pressedScale = 0.985f)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp)),
+    ) {
+        if (!episode.podcastArtwork.isNullOrBlank()) {
+            AsyncImage(
+                model = episode.podcastArtwork,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(24.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = 0.30f),
+                            Color.Black.copy(alpha = 0.72f),
+                        )
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "UP NEXT",
+                        style = TextStyles.labelSmall,
+                        color = Color.White,
+                        letterSpacing = 1.2.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = episode.podcastTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = episode.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val remaining = ((durationMs - progressMs) / 1000).coerceAtLeast(0)
+                    Text(
+                        text = if (remaining > 0) "${formatDuration(remaining)} left" else "Finished",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .bouncyClickable(onClick = onClick, pressedScale = 0.9f)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = Color(0xFF15101F),
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.22f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedFraction)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Palette.primary),
+                )
+            }
+        }
     }
 }
 
@@ -262,9 +446,9 @@ private fun ContinueCard(
 ) {
     val durationMs = (episode.durationSec * 1000).coerceAtLeast(1L)
     val fraction = (progressMs / durationMs.toFloat()).coerceIn(0f, 1f)
-    val animatedFraction by androidx.compose.animation.core.animateFloatAsState(
+    val animatedFraction by animateFloatAsState(
         targetValue = fraction,
-        animationSpec = androidx.compose.animation.core.tween(240),
+        animationSpec = tween(240),
         label = "continueProgress",
     )
     Column(
@@ -278,8 +462,9 @@ private fun ContinueCard(
             Box(
                 modifier = Modifier
                     .size(66.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Palette.cardHigh)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
             ) {
                 if (!episode.podcastArtwork.isNullOrBlank()) {
                     AsyncImage(
@@ -303,7 +488,7 @@ private fun ContinueCard(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = episode.title,
-                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium,
                     color = Palette.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -335,13 +520,13 @@ private fun ContinueCard(
             val remaining = ((durationMs - progressMs) / 1000).coerceAtLeast(0)
             Text(
                 text = if (remaining > 0) "${formatDuration(remaining)} left" else "Finished",
-                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = Palette.textDim,
             )
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clip(CircleShape)
                     .background(Palette.primary),
                 contentAlignment = Alignment.Center,
             ) {
@@ -377,13 +562,13 @@ fun EmptyStateCard(
     ) {
         Text(
             text = title,
-            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLarge,
             color = Palette.text,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = body,
-            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = Palette.textDim,
         )
         Spacer(Modifier.height(14.dp))
@@ -396,7 +581,7 @@ fun EmptyStateCard(
         ) {
             Text(
                 text = actionLabel,
-                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge,
                 color = Palette.onPrimary,
                 fontWeight = FontWeight.Bold,
             )

@@ -73,6 +73,8 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    // Liquid Glass / Backdrop (Kyant0/AndroidLiquidGlass, Apache-2.0)
+    implementation("io.github.kyant0:backdrop:1.0.2")
 
     // Motion: Lottie for looping loaders and vector animation
     implementation("com.airbnb.android:lottie-compose:6.7.1")

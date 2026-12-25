@@ -34,8 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.dwip.podbox.ui.DiscoverScreen
 import com.dwip.podbox.ui.HomeScreen
 import com.dwip.podbox.ui.LibraryScreen
@@ -91,6 +94,7 @@ private fun PodBoxRoot(app: AppState) {
     var showPlayer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showDetail by remember { mutableStateOf(false) }
+    val glassBackdrop = rememberLayerBackdrop()
 
     BackHandler(enabled = showPlayer || showSettings || showDetail) {
         when {
@@ -109,12 +113,16 @@ private fun PodBoxRoot(app: AppState) {
                 )
             )
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars),
         ) {
-            Box(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(glassBackdrop),
+            ) {
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
@@ -166,12 +174,14 @@ private fun PodBoxRoot(app: AppState) {
                     visible = true,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     Column(modifier = Modifier.navigationBarsPadding()) {
-                        MiniPlayer(onOpen = { showPlayer = true })
+                        MiniPlayer(onOpen = { showPlayer = true }, backdrop = glassBackdrop)
                         PodBoxBottomBar(
                             current = tab,
                             onSelect = { tab = it },
+                            backdrop = glassBackdrop,
                         )
                     }
                 }

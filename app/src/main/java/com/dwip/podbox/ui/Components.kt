@@ -63,6 +63,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.highlight.Highlight
 import com.dwip.podbox.data.DownloadStatus
 import com.dwip.podbox.data.Downloads
 import com.dwip.podbox.data.Episode
@@ -123,6 +128,32 @@ fun Modifier.glassSurface(radius: Int = 24): Modifier = this
         ),
         shape = RoundedCornerShape(radius.dp),
     )
+
+/**
+ * Real Liquid Glass surface backed by Kyant0's Backdrop library.
+ * Records the background layer and refracts/blurs it with a lens effect.
+ * Falls back to the translucent glass style when no backdrop is supplied.
+ */
+fun Modifier.liquidGlass(
+    backdrop: Backdrop?,
+    radius: Int = 24,
+    tint: Color = Palette.glassBottom,
+): Modifier {
+    if (backdrop == null) return glassSurface(radius = radius)
+    val shape = RoundedCornerShape(radius.dp)
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            blur(14.dp.toPx())
+            lens(22.dp.toPx(), 20.dp.toPx())
+        },
+        highlight = { Highlight.Default },
+        onDrawSurface = {
+            drawRect(tint.copy(alpha = 0.54f))
+        },
+    )
+}
 
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier, radius: Int = 14) {
@@ -455,7 +486,7 @@ fun EpisodeRow(
 // ----------------------------------------------------------------- mini player
 
 @Composable
-fun MiniPlayer(onOpen: () -> Unit) {
+fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode ?: return
     val fraction = if (ui.durationMs > 0) (ui.positionMs / ui.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -472,7 +503,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .graphicsLayer { translationY = dragOffset }
-            .glassSurface(radius = 24)
+            .liquidGlass(backdrop, radius = 24)
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
@@ -583,12 +614,12 @@ enum class PodBoxTab(val label: String, val icon: ImageVector, val route: String
 }
 
 @Composable
-fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit) {
+fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop: Backdrop? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp)
-            .glassSurface(radius = 28)
+            .liquidGlass(backdrop, radius = 28)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
