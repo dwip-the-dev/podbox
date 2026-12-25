@@ -67,8 +67,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Transparent system bars with light icons on our dark canvas.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = Color.Transparent
-        window.navigationBarColor = Color.Transparent
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
