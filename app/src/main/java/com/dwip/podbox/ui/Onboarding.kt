@@ -69,6 +69,7 @@ fun OnboardingScreen(
     var step by remember { mutableStateOf(0) }
     var name by remember { mutableStateOf("") }
     val picked = remember { mutableStateListOf<String>() }
+    var showNameError by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedAuroraBackground(modifier = Modifier.fillMaxSize(), intensity = 1.2f)
@@ -85,14 +86,21 @@ fun OnboardingScreen(
                 0 -> WelcomeStep(onContinue = { step = 1 })
                 1 -> NameStep(
                     name = name,
-                    onName = { name = it.take(24) },
-                    onContinue = { step = 2 },
+                    onName = {
+                        name = it.take(24)
+                        if (it.isNotBlank()) showNameError = false
+                    },
+                    showError = showNameError,
+                    onContinue = {
+                        if (name.isNotBlank()) step = 2 else showNameError = true
+                    },
                 )
                 else -> InterestStep(
                     picked = picked,
                     onDone = {
+                        if (name.isBlank() || picked.isEmpty()) return@InterestStep
                         app.finishOnboarding(
-                            name = name.trim().ifBlank { "Listener" },
+                            name = name.trim(),
                             picked = picked.toList(),
                         )
                         onDone()
@@ -169,6 +177,7 @@ private fun WelcomeStep(onContinue: () -> Unit) {
 private fun NameStep(
     name: String,
     onName: (String) -> Unit,
+    showError: Boolean,
     onContinue: () -> Unit,
 ) {
     Column(
@@ -217,20 +226,29 @@ private fun NameStep(
                 },
             )
         }
+        if (showError) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Please enter your name to continue.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.danger,
+            )
+        }
         Spacer(Modifier.height(26.dp))
+        val ready = name.isNotBlank()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
                 .bouncyClickable(onClick = onContinue, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Palette.primary),
+                .background(if (ready) Palette.primary else Palette.cardHigh),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Continue",
                 style = MaterialTheme.typography.titleMedium,
-                color = Palette.onPrimary,
+                color = if (ready) Palette.onPrimary else Palette.textFaint,
                 fontWeight = FontWeight.Bold,
             )
         }
@@ -292,7 +310,16 @@ private fun InterestStep(
             }
         }
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(20.dp))
+        if (picked.isEmpty()) {
+            Text(
+                text = "Pick at least one topic to continue.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.textDim,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        val ready = picked.isNotEmpty()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -300,14 +327,15 @@ private fun InterestStep(
                 .bouncyClickable(onClick = onDone, pressedScale = 0.97f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(
-                    Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))
+                    if (ready) Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))
+                    else Brush.horizontalGradient(listOf(Palette.cardHigh, Palette.cardHigh))
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (picked.isEmpty()) "Start listening" else "Start listening · ${picked.size} picked",
+                text = if (ready) "Start listening · ${picked.size} picked" else "Start listening",
                 style = MaterialTheme.typography.titleMedium,
-                color = Palette.onPrimary,
+                color = if (ready) Palette.onPrimary else Palette.textFaint,
                 fontWeight = FontWeight.Bold,
             )
         }

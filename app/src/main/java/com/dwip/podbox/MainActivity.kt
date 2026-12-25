@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -219,11 +220,9 @@ private fun PodBoxRoot(app: AppState) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Palette.background)
+                    .background(Color.Black)
             ) {
-                Column(modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
-                    PlayerScreen(app = app, onClose = { showPlayer = false })
-                }
+                PlayerScreen(app = app, onClose = { showPlayer = false })
             }
         }
 

@@ -25,16 +25,21 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
+import com.dwip.podbox.data.Episode
 import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.play.PlayerHub
 import kotlinx.coroutines.launch
@@ -59,6 +65,7 @@ fun LibraryScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
+    var pendingDelete by remember { mutableStateOf<Episode?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -181,7 +188,7 @@ fun LibraryScreen(
                     progressMs = app.store.progressFor(ep.id),
                     onPlay = { app.play(ep); onOpenPlayer() },
                     onClick = { app.play(ep); onOpenPlayer() },
-                    onQueue = { app.deleteDownload(ep) },
+                    onMore = { pendingDelete = ep },
                     played = app.played.contains(ep.id),
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
@@ -253,6 +260,38 @@ fun LibraryScreen(
             .align(Alignment.BottomEnd)
             .padding(end = 18.dp, bottom = 152.dp),
     )
+    }
+
+    pendingDelete?.let { ep ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = Palette.surface,
+            title = {
+                Text("Remove download?", color = Palette.text, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "“${ep.title}” will be removed from this device. You can download it again anytime.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.textDim,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        app.deleteDownload(ep)
+                        pendingDelete = null
+                    }
+                ) {
+                    Text("Remove", color = Palette.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = Palette.primary)
+                }
+            },
+        )
     }
 }
 

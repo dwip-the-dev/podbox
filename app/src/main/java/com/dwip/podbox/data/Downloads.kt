@@ -1,6 +1,10 @@
 package com.dwip.podbox.data
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,8 +25,12 @@ data class DownloadState(
 /**
  * Offline downloads. One coroutine per episode, streamed straight to app-private storage so
  * playback keeps working on the underground with no network at all.
+ * Progress and completion are surfaced as Android notifications.
  */
 object Downloads {
+
+    private const val CHANNEL_ID = "podbox_downloads"
+    private const val CHANNEL_NAME = "Downloads"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
@@ -48,20 +56,30 @@ object Downloads {
             return
         }
         update(episode.id) { DownloadState(episode.id, 0f, DownloadStatus.QUEUED) }
+        notifyProgress(appContext, episode, 0)
 
         jobs[episode.id] = scope.launch {
             update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
             val target = fileFor(appContext, episode.id)
+            var lastShown = -1
             val ok = Net.downloadToFile(episode.audioUrl, target) { progress ->
                 update(episode.id) { it.copy(progress = progress, status = DownloadStatus.RUNNING) }
+                val pct = (progress * 100).toInt()
+                if (pct - lastShown >= 5) {
+                    lastShown = pct
+                    notifyProgress(appContext, episode, progress)
+                }
             }
             if (ok) {
                 update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+                notifyDone(appContext, episode)
                 onDone(episode)
             } else {
                 update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
                 if (target.exists()) target.delete()
+                notifyFailed(appContext, episode)
             }
+            jobs.remove(episode.id)
         }
     }
 
@@ -75,6 +93,7 @@ object Downloads {
         cancel(episodeId)
         val file = fileFor(context, episodeId)
         if (file.exists()) file.delete()
+        clearNotification(context, episodeId)
         _states.value = _states.value - episodeId
     }
 
@@ -87,5 +106,68 @@ object Downloads {
     fun usedBytes(context: Context): Long {
         val dir = directory(context)
         return dir.listFiles()?.sumOf { it.length() } ?: 0L
+    }
+
+    // ------------------------------------------------------------- notifications
+
+    private fun manager(context: Context): NotificationManager? =
+        context.getSystemService(NotificationManager::class.java)
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val m = manager(context) ?: return
+        if (m.getNotificationChannel(CHANNEL_ID) == null) {
+            m.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Episode download progress and completion"
+                    setShowBadge(false)
+                }
+            )
+        }
+    }
+
+    private fun notificationId(episodeId: String): Int =
+        4000 + (episodeId.hashCode() and 0x0FFFFFFF)
+
+    private fun notifyProgress(context: Context, episode: Episode, progress: Float) {
+        ensureChannel(context)
+        val pct = (progress * 100).coerceIn(0f, 100f).toInt()
+        val n = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading ${episode.title}")
+            .setContentText("$pct% · ${episode.podcastTitle}")
+            .setProgress(100, pct, false)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .build()
+        runCatching { manager(context)?.notify(notificationId(episode.id), n) }
+    }
+
+    private fun notifyDone(context: Context, episode: Episode) {
+        ensureChannel(context)
+        val n = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Downloaded")
+            .setContentText("${episode.title} · Ready offline")
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build()
+        runCatching { manager(context)?.notify(notificationId(episode.id), n) }
+    }
+
+    private fun notifyFailed(context: Context, episode: Episode) {
+        ensureChannel(context)
+        val n = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Download failed")
+            .setContentText(episode.title)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_ERROR)
+            .build()
+        runCatching { manager(context)?.notify(notificationId(episode.id), n) }
+    }
+
+    private fun clearNotification(context: Context, episodeId: String) {
+        runCatching { manager(context)?.cancel(notificationId(episodeId)) }
     }
 }

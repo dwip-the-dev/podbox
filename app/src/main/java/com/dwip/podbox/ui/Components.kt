@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -137,13 +138,13 @@ fun Modifier.glassSurface(radius: Int = 24): Modifier = this
     .clip(RoundedCornerShape(radius.dp))
     .background(
         Brush.verticalGradient(
-            listOf(Palette.glassTop, Palette.glassBottom)
+            listOf(Color(0x991C1C1E), Color(0xE60D0D0F))
         )
     )
     .border(
         width = 1.dp,
         brush = Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f))
+            listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.14f))
         ),
         shape = RoundedCornerShape(radius.dp),
     )
@@ -164,8 +165,8 @@ fun Modifier.liquidGlass(
     val rim = Brush.verticalGradient(
         colorStops = arrayOf(
             0f to Color.White.copy(alpha = 0.42f),
-            0.5f to Color.White.copy(alpha = 0.12f),
-            1f to Color.White.copy(alpha = 0.04f),
+            0.5f to Color.White.copy(alpha = 0.14f),
+            1f to Color.White.copy(alpha = 0.08f),
         )
     )
     return this
@@ -173,12 +174,11 @@ fun Modifier.liquidGlass(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                // Clear optical glass: boost colour, then bend the background through a
-                // refractive lens with slight chromatic dispersion for light bending.
+                // BitChord's liquid glass: saturate, blur and refract the recorded layer.
                 vibrancy()
                 lens(
-                    refractionHeight = 14.dp.toPx(),
-                    refractionAmount = 26.dp.toPx(),
+                    refractionHeight = 24.dp.toPx(),
+                    refractionAmount = 24.dp.toPx(),
                     depthEffect = true,
                     chromaticAberration = true,
                 )
@@ -186,7 +186,10 @@ fun Modifier.liquidGlass(
             highlight = { Highlight.Default },
             shadow = { Shadow(radius = 14.dp, color = Color.Black.copy(alpha = 0.30f)) },
             onDrawSurface = {
-                drawRect(tint.copy(alpha = if (frosted) 0.14f else 0.07f))
+                drawRect(
+                    (if (frosted) Color(0xFF1C1C1E) else Color(0xFF121212))
+                        .copy(alpha = if (frosted) 0.38f else 0.40f)
+                )
             },
         )
         .border(1.dp, rim, shape)
@@ -227,7 +230,7 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = TextStyles.headlineSmall.copy(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleLarge,
             color = Palette.text,
         )
         if (actionLabel != null && onAction != null) {
@@ -245,11 +248,11 @@ fun SectionHeader(
 }
 
 object TextStyles {
-    val headlineSmall = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold)
-    val titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-    val labelLarge = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    val labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
-    val bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    val headlineSmall = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.05.sp)
+    val labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.25.sp)
+    val labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
+    val bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
 }
 
 @Composable
@@ -260,12 +263,12 @@ fun Chip(
     modifier: Modifier = Modifier,
 ) {
     val bg by animateColorAsState(
-        targetValue = if (selected) Palette.text else Color.White.copy(alpha = 0.10f),
+        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.10f),
         animationSpec = tween(200),
         label = "chipBg",
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Palette.background else Palette.text.copy(alpha = 0.86f),
+        targetValue = if (selected) Color.Black else Color.White.copy(alpha = 0.75f),
         animationSpec = tween(200),
         label = "chipText",
     )
@@ -274,13 +277,11 @@ fun Chip(
             .bouncyClickable(onClick = onClick, pressedScale = 0.93f)
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = 15.dp, vertical = 8.dp)
+            .height(34.dp)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = TextStyles.labelLarge,
-            color = textColor,
-        )
+        Text(text = label, style = TextStyles.labelLarge, color = textColor)
     }
 }
 
@@ -323,15 +324,14 @@ fun PlayCircleButton(
             .size(size.dp)
             .bouncyClickable(onClick = onClick, pressedScale = 0.9f)
             .clip(CircleShape)
-            .background(if (isPlaying) Palette.primary else Palette.card.copy(alpha = 0.65f))
-            .border(1.dp, Palette.primary.copy(alpha = 0.55f), CircleShape),
+            .background(Color.White.copy(alpha = if (isPlaying) 0.22f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = if (isPlaying) "Pause" else "Play",
-            tint = if (isPlaying) Palette.onPrimary else Palette.primary,
-            modifier = Modifier.size((size * 0.5).dp),
+            tint = Color.White,
+            modifier = Modifier.size((size * 0.55).dp),
         )
     }
 }
@@ -352,9 +352,9 @@ fun PodcastTile(
         Box(
             modifier = Modifier
                 .size(tileSize.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Palette.cardHigh)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
         ) {
             if (!podcast.artwork.isNullOrBlank()) {
                 AsyncImage(
@@ -367,22 +367,22 @@ fun PodcastTile(
                 Box(
                     modifier = Modifier
                         .size(tileSize.dp)
-                        .background(Brush.linearGradient(listOf(Palette.primaryDim, Palette.primaryDeep)))
+                        .background(Brush.linearGradient(listOf(Palette.cardHigh, Palette.background)))
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = podcast.title,
-            style = TextStyles.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleMedium,
             color = Palette.text,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (showAuthor && podcast.author.isNotBlank()) {
             Text(
                 text = podcast.author,
-                style = TextStyles.labelSmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = Palette.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -421,22 +421,22 @@ fun EpisodeRow(
                 pressedScale = 0.99f,
                 onLongClick = longClick,
             )
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .size(48.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(Palette.cardHigh)
-                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(7.dp))
         ) {
             if (!episode.podcastArtwork.isNullOrBlank()) {
                 AsyncImage(
                     model = episode.podcastArtwork,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(48.dp),
                 )
             }
             if (progressFraction > 0f) {
@@ -445,11 +445,11 @@ fun EpisodeRow(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth(progressFraction)
                         .height(3.dp)
-                        .background(Palette.primary)
+                        .background(Color.White.copy(alpha = 0.92f))
                 )
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Top) {
                 if (played) {
@@ -464,13 +464,13 @@ fun EpisodeRow(
                 }
                 Text(
                     text = episode.title,
-                    style = TextStyles.titleMedium,
+                    style = MaterialTheme.typography.titleMedium,
                     color = if (played) Palette.textDim else Palette.text,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = buildString {
                     append(episode.podcastTitle)
@@ -479,7 +479,7 @@ fun EpisodeRow(
                     val rel = formatRelative(episode.pubDate)
                     if (rel.isNotEmpty()) append(" · $rel")
                 },
-                style = TextStyles.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = Palette.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -514,7 +514,7 @@ fun EpisodeRow(
                     }
                 }
                 val moreAction = onMore ?: onQueue
-                if (moreAction != null && onDownload == null) {
+                if (moreAction != null) {
                     IconButton(onClick = moreAction, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
@@ -548,7 +548,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .graphicsLayer {
                 translationY = dragOffset.value
                 val lift = (-dragOffset.value / openThreshold).coerceIn(0f, 1f)
@@ -556,7 +556,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 scaleY = 1f + lift * 0.045f
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
             }
-            .liquidGlass(backdrop, radius = 24)
+            .liquidGlass(backdrop, radius = 28)
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
@@ -582,43 +582,37 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.muted)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Palette.cardHigh)
+                        .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
                 ) {
                     if (!episode.podcastArtwork.isNullOrBlank()) {
                         AsyncImage(
                             model = episode.podcastArtwork,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier.size(40.dp),
                         )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = episode.title,
-                        style = TextStyles.labelLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = Palette.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = buildString {
-                            append(episode.podcastTitle)
-                            val left = if (ui.durationMs > 0)
-                                formatDuration(((ui.durationMs - ui.positionMs) / 1000).coerceAtLeast(0))
-                            else ""
-                            if (left.isNotEmpty()) append(" · $left left")
-                        },
-                        style = TextStyles.bodySmall,
+                        text = episode.podcastTitle,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = Palette.textDim,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -626,9 +620,8 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 }
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(Palette.primary.copy(alpha = 0.16f))
                         .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -636,7 +629,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                         imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = Palette.text,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
             }
@@ -644,13 +637,13 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp)
-                    .background(Palette.muted.copy(alpha = 0.7f))
+                    .background(Color.White.copy(alpha = 0.14f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
                         .height(2.dp)
-                        .background(Palette.primary)
+                        .background(Color.White.copy(alpha = 0.92f))
                 )
             }
         }
@@ -685,9 +678,9 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .liquidGlass(backdrop, radius = 28)
-            .height(68.dp)
+            .padding(horizontal = 19.dp, vertical = 6.dp)
+            .liquidGlass(backdrop, radius = 31)
+            .height(62.dp)
     ) {
         val innerPad = 4.dp
         val tabWidth = (maxWidth - innerPad * 2) / tabs.size
@@ -766,12 +759,12 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = tint,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(28.dp),
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = tab.label,
-                            style = TextStyles.labelSmall,
+                            style = TextStyles.labelSmall.copy(letterSpacing = 0.5.sp),
                             color = tint,
                         )
                     }
