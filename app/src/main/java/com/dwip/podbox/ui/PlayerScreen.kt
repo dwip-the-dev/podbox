@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -314,7 +315,7 @@ fun PlayerScreen(
                         .padding(horizontal = 14.dp, vertical = 20.dp)
                         .fillMaxWidth()
                         .liquidGlass(playerBackdrop, radius = 30, frosted = true)
-                        .clickable(onClick = {}) {}
+                        .clickable { }
                         .padding(vertical = 14.dp),
                 ) {
                     Row(
