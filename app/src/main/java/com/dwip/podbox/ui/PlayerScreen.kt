@@ -712,11 +712,12 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { app.toggleFavourite(episode) }) {
+                val headerFav = episode?.let { app.isFavourite(it.id) } == true
+                IconButton(onClick = { episode?.let { app.toggleFavourite(it) } }) {
                     Icon(
-                        imageVector = if (app.isFavourite(episode.id)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        imageVector = if (headerFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Favourite",
-                        tint = if (app.isFavourite(episode.id)) Palette.danger else Palette.text,
+                        tint = if (headerFav) Palette.danger else Palette.text,
                     )
                 }
                 IconButton(onClick = {
