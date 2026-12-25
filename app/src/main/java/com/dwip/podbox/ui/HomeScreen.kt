@@ -71,49 +71,33 @@ private sealed interface EndlessRow {
         val title: String,
         val podcasts: List<Podcast>,
     ) : EndlessRow
-    data class PodcastListBlock(
-        override val key: String,
-        val title: String,
-        val podcasts: List<Podcast>,
-    ) : EndlessRow
 }
 
+/**
+ * One calm section per page, alternating between three episode rows and a
+ * horizontal show shelf. Enough variety to stay endless, without stacking
+ * duplicate blocks on top of each other.
+ */
 private fun buildEndlessRows(
     pages: Int,
     pool: List<Episode>,
     podcasts: List<Podcast>,
 ): List<EndlessRow> {
     val rows = mutableListOf<EndlessRow>()
-    val shelfTitles = listOf(
-        "Random recommendations",
-        "More shows for you",
-        "Your library, reshuffled",
-        "Fresh discoveries",
-        "Because you listen to podcasts",
-    )
+    val shelfTitles = listOf("Shows for you", "Fresh discoveries", "More to explore")
     for (page in 0 until pages) {
-        if (pool.isNotEmpty()) {
-            val eps = pool.shuffled(Random(page * 31 + 11)).take(5)
+        val showEpisodes = pool.isNotEmpty() && (podcasts.isEmpty() || page % 2 == 0)
+        if (showEpisodes) {
             rows += EndlessRow.EpisodesBlock(
                 key = "endless_eps_$page",
-                title = if (page == 0) "More episodes for you" else "Recommended for you",
-                items = eps,
+                title = if (page == 0) "For you" else "More episodes",
+                items = pool.shuffled(Random(page * 31 + 11)).take(3),
             )
-        }
-        if (podcasts.isNotEmpty()) {
-            val shelf = podcasts.shuffled(Random(page * 17 + 5)).take(12)
+        } else if (podcasts.isNotEmpty()) {
             rows += EndlessRow.PodcastShelf(
                 key = "endless_shelf_$page",
-                title = shelfTitles[page % shelfTitles.size],
-                podcasts = shelf,
-            )
-        }
-        if (pool.isEmpty() && podcasts.isNotEmpty()) {
-            val list = podcasts.shuffled(Random(page * 13 + 2)).take(6)
-            rows += EndlessRow.PodcastListBlock(
-                key = "endless_list_$page",
-                title = "Discover something new",
-                podcasts = list,
+                title = shelfTitles[(page / 2) % shelfTitles.size],
+                podcasts = podcasts.shuffled(Random(page * 17 + 5)).take(8),
             )
         }
     }
@@ -121,8 +105,8 @@ private fun buildEndlessRows(
 }
 
 /**
- * Endless Home feed: wordmark header, mood chips, tall Top Picks and an infinite
- * mix of episode recommendations and reshuffled shows.
+ * Decluttered endless Home feed: wordmark header, mood chips, one Top Picks row,
+ * then a single alternating stream of episodes and shows that never runs out.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,7 +134,7 @@ fun HomeScreen(
         }
     }
 
-    val topPicks = remember(episodes) { episodes.take(10) }
+    val topPicks = remember(episodes) { episodes.take(8) }
     val chipNames = remember(app.interests, app.discover) {
         (app.interests.ifEmpty { app.discover.keys.toList() })
             .distinctBy { it.lowercase() }
@@ -187,7 +171,7 @@ fun HomeScreen(
         buildEndlessRows(endlessPages, episodePool, podcastPool)
     }
     val showGoTop by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 3 }
+        derivedStateOf { listState.firstVisibleItemIndex > 8 }
     }
 
     LaunchedEffect(listState, endlessPages) {
@@ -197,7 +181,7 @@ fun HomeScreen(
         }.collect { (lastVisible, total) ->
             if (total > 0 && lastVisible >= total - 3) {
                 endlessPages += 1
-                app.loadMoreDiscover()
+                if (endlessPages % 2 == 0) app.loadMoreDiscover()
             }
         }
     }
@@ -445,12 +429,12 @@ fun HomeScreen(
                     items(endlessRows, key = { it.key }) { row ->
                         when (row) {
                             is EndlessRow.EpisodesBlock -> {
-                                Column(Modifier.padding(bottom = 8.dp)) {
+                                Column(Modifier.padding(bottom = 28.dp)) {
                                     SectionHeader(
                                         title = row.title,
                                         modifier = Modifier.padding(horizontal = 20.dp),
                                     )
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(6.dp))
                                     row.items.forEach { ep ->
                                         EpisodeRow(
                                             episode = ep,
@@ -467,7 +451,7 @@ fun HomeScreen(
                                 }
                             }
                             is EndlessRow.PodcastShelf -> {
-                                Column(Modifier.padding(bottom = 26.dp)) {
+                                Column(Modifier.padding(bottom = 30.dp)) {
                                     SectionHeader(
                                         title = row.title,
                                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -484,21 +468,6 @@ fun HomeScreen(
                                                 tileSize = 104,
                                             )
                                         }
-                                    }
-                                }
-                            }
-                            is EndlessRow.PodcastListBlock -> {
-                                Column(Modifier.padding(bottom = 8.dp)) {
-                                    SectionHeader(
-                                        title = row.title,
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                    )
-                                    row.podcasts.forEach { podcast ->
-                                        PodcastListRow(
-                                            podcast = podcast,
-                                            onClick = { onOpenPodcast(podcast) },
-                                            modifier = Modifier.padding(horizontal = 20.dp),
-                                        )
                                     }
                                 }
                             }

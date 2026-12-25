@@ -514,7 +514,7 @@ fun EpisodeRow(
                     }
                 }
                 val moreAction = onMore ?: onQueue
-                if (moreAction != null) {
+                if (moreAction != null && onDownload == null) {
                     IconButton(onClick = moreAction, modifier = Modifier.size(36.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
@@ -531,7 +531,7 @@ fun EpisodeRow(
 // ----------------------------------------------------------------- mini player
 
 @Composable
-fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null, onNext: (() -> Unit)? = null) {
+fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode ?: return
     val fraction = if (ui.durationMs > 0) (ui.positionMs / ui.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -623,22 +623,6 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null, onNext: (() -> Un
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (onNext != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .bouncyClickable(onClick = onNext, pressedScale = 0.86f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Next",
-                            tint = Palette.text.copy(alpha = 0.88f),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
                 }
                 Box(
                     modifier = Modifier

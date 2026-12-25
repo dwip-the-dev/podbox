@@ -250,6 +250,13 @@ object PlayerHub {
         _ui.value = _ui.value.copy(speed = speed)
     }
 
+    /** Player volume for the Audio output sheet (0..1). */
+    fun volume(): Float = (controller?.volume ?: 1f).coerceIn(0f, 1f)
+
+    fun setVolume(volume: Float) {
+        runCatching { controller?.volume = volume.coerceIn(0f, 1f) }
+    }
+
     /** Saved bookmarks (milliseconds) for the episode currently loaded. */
     fun bookmarks(): List<Long> {
         val ep = _ui.value.episode ?: return emptyList()

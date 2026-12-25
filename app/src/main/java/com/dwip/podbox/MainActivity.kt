@@ -178,7 +178,7 @@ private fun PodBoxRoot(app: AppState) {
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     Column(modifier = Modifier.navigationBarsPadding()) {
-                        MiniPlayer(onOpen = { showPlayer = true }, backdrop = glassBackdrop, onNext = { app.skipNext() })
+                        MiniPlayer(onOpen = { showPlayer = true }, backdrop = glassBackdrop)
                         PodBoxBottomBar(
                             current = tab,
                             onSelect = { tab = it },
@@ -213,8 +213,8 @@ private fun PodBoxRoot(app: AppState) {
         // ----------------------------------------------------------- now playing
         AnimatedVisibility(
             visible = showPlayer,
-            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(200)),
-            exit = slideOutVertically(spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium)) { it } + fadeOut(tween(160)),
+            enter = slideInVertically(spring(dampingRatio = 1f, stiffness = 195f)) { it } + fadeIn(tween(200)),
+            exit = slideOutVertically(tween(280)) { it } + fadeOut(tween(180)),
         ) {
             Box(
                 modifier = Modifier
