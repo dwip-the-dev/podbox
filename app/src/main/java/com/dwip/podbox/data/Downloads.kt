@@ -56,7 +56,7 @@ object Downloads {
             return
         }
         update(episode.id) { DownloadState(episode.id, 0f, DownloadStatus.QUEUED) }
-        notifyProgress(appContext, episode, 0)
+        notifyProgress(appContext, episode, 0f)
 
         jobs[episode.id] = scope.launch {
             update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
