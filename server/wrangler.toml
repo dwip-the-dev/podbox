@@ -1,0 +1,10 @@
+name = "podbox-transcribe"
+main = "transcribe-worker.js"
+compatibility_date = "2025-01-01"
+
+[ai]
+binding = "AI"
+
+[vars]
+MAX_AUDIO_BYTES = "26214400"
+CACHE_TTL = "3600"

@@ -1,122 +1,389 @@
 /**
- * PodBox optional transcribe endpoint — Cloudflare Worker.
+ * PodBox transcribe worker — Cloudflare Workers AI (Whisper).
  *
- * Many podcasts already publish a transcript in their RSS feed, and PodBox uses that first.
- * For episodes that do not, you can host this worker. It fetches the episode audio and asks
- * Cloudflare's Workers AI whisper model for a time-stamped transcript, then answers in WebVTT
- * so the app can sync it to the playhead line by line.
+ * Endpoints:
+ *   GET  /health
+ *   GET  /transcribe?url=<audio-url>&format=vtt|srt|json|text&lang=en&prompt=...
+ *   POST /transcribe   JSON body: { "url": "...", "format": "vtt", "lang": "en", "prompt": "..." }
  *
- * Deploy:
- *   npm install -g wrangler
- *   wrangler login
- *   wrangler init podbox-transcribe     (or paste this file into an existing worker)
- *   wrangler deploy
- *   wrangler secret put ... (not required — Workers AI uses the account binding)
- *
- * Binding: add an `AI` binding (Workers AI) in wrangler.toml:
+ * Required binding (wrangler.toml):
  *   [ai]
  *   binding = "AI"
  *
- * Then paste the worker URL into PodBox → Settings → Transcribe endpoint.
+ * Optional vars:
+ *   MAX_AUDIO_BYTES  (default 26214400 / 25 MB)
+ *   CACHE_TTL        (default 3600 seconds)
+ *
+ * Deploy:
+ *   cd server
+ *   wrangler deploy
+ * Then paste https://<worker>.<subdomain>.workers.dev into PodBox → Settings →
+ * Transcribe endpoint.
+ *
+ * Cloudflare Workers AI free tier is plenty for personal use; long episodes are
+ * trimmed by the client (PodBox downloads only the first ~22 MB) before upload.
  */
 
-const MODEL = '@cf/openai/whisper-large-v3-turbo';
+const MODEL = "@cf/openai/whisper-large-v3-turbo";
+const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_CACHE_TTL = 3600;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: corsHeaders() });
-    }
-
-    if (url.pathname !== '/transcribe') {
-      return new Response('PodBox transcribe worker. Try /transcribe?url=<audio url>', {
-        status: 200,
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-          'access-control-allow-origin': '*',
-        },
-      });
-    }
-
-    const audioUrl = url.searchParams.get('url');
-    if (!audioUrl) {
-      return new Response('Missing ?url=', { status: 400, headers: corsHeaders() });
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders() });
     }
 
     try {
-      const audioResponse = await fetch(audioUrl, {
-        headers: { 'user-agent': 'PodBox/1.0 (+https://github.com/dwip-the-dev/podbox)' },
-      });
-      if (!audioResponse.ok) {
-        return new Response(`Could not fetch audio (${audioResponse.status})`, {
-          status: 502,
-          headers: corsHeaders(),
-        });
+      if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
+        return jsonResponse({
+          ok: true,
+          service: "podbox-transcribe",
+          model: MODEL,
+          usage: "GET /transcribe?url=<audio-url>&format=vtt|srt|json|text",
+        }, 200);
       }
 
-      const buffer = await audioResponse.arrayBuffer();
-
-      // Whisper expects a byte array; Workers AI caps request bodies, so refuse anything
-      // clearly too big (about 40 MB) instead of failing deep inside the model.
-      if (buffer.byteLength > 40 * 1024 * 1024) {
-        return new Response('Audio is too large for one request.', {
-          status: 413,
-          headers: corsHeaders(),
-        });
+      if (url.pathname !== "/transcribe") {
+        return jsonResponse({ error: "Not found. Try /transcribe?url=<audio-url>" }, 404);
       }
 
-      const result = await env.AI.run(MODEL, {
-        audio: [...new Uint8Array(buffer)],
-        task: 'transcribe',
+      if (request.method !== "GET" && request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed. Use GET or POST." }, 405);
+      }
+
+      let audioUrl = "";
+      let format = "vtt";
+      let language;
+      let prompt;
+
+      if (request.method === "GET") {
+        audioUrl = (url.searchParams.get("url") || "").trim();
+        format = (url.searchParams.get("format") || "vtt").toLowerCase();
+        language = url.searchParams.get("lang") || undefined;
+        prompt = url.searchParams.get("prompt") || undefined;
+      } else {
+        const contentType = request.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          return jsonResponse({ error: "POST expects application/json: {\"url\":\"...\"}" }, 415);
+        }
+        let body;
+        try {
+          body = await request.json();
+        } catch (_) {
+          return jsonResponse({ error: "Invalid JSON body" }, 400);
+        }
+        audioUrl = String(body?.url || "").trim();
+        format = String(body?.format || "vtt").toLowerCase();
+        language = body?.lang ? String(body.lang) : undefined;
+        prompt = body?.prompt ? String(body.prompt) : undefined;
+      }
+
+      if (!audioUrl) {
+        return jsonResponse({ error: "Missing audio URL. Pass ?url=... or JSON {\"url\":\"...\"}" }, 400);
+      }
+
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(audioUrl);
+      } catch (_) {
+        return jsonResponse({ error: "That audio URL is not valid" }, 400);
+      }
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        return jsonResponse({ error: "Only http and https audio URLs are supported" }, 400);
+      }
+      if (isBlockedHost(parsedUrl.hostname)) {
+        return jsonResponse({ error: "That host is not allowed" }, 400);
+      }
+      if (!["vtt", "srt", "json", "text"].includes(format)) {
+        return jsonResponse({ error: "format must be one of: vtt, srt, json, text" }, 400);
+      }
+
+      const maxBytes = Number(env?.MAX_AUDIO_BYTES) > 0
+        ? Number(env.MAX_AUDIO_BYTES)
+        : DEFAULT_MAX_BYTES;
+      const cacheTtl = Number(env?.CACHE_TTL) > 0
+        ? Number(env.CACHE_TTL)
+        : DEFAULT_CACHE_TTL;
+
+      // Cache by audio URL + requested output so repeated opens are instant and free.
+      const cacheKey = new Request(
+        `https://podbox-transcribe.internal/cache?url=${encodeURIComponent(audioUrl)}` +
+        `&format=${encodeURIComponent(format)}` +
+        `&lang=${encodeURIComponent(language || "")}` +
+        `&prompt=${encodeURIComponent(prompt || "")}`,
+        { method: "GET" }
+      );
+      const cache = caches.default;
+      try {
+        const cached = await cache.match(cacheKey);
+        if (cached) {
+          return new Response(cached.body, {
+            status: 200,
+            headers: withCors(cached.headers),
+          });
+        }
+      } catch (_) {
+        // Cache API unavailable in local dev — continue without it.
+      }
+
+      if (!env?.AI || typeof env.AI.run !== "function") {
+        return jsonResponse({
+          error: "Workers AI binding is missing. Add [ai] binding = \"AI\" in wrangler.toml.",
+        }, 500);
+      }
+
+      const audio = await fetchAudio(audioUrl, maxBytes);
+
+      const input = {
+        audio: [...new Uint8Array(audio)],
+        task: "transcribe",
         return_timestamps: true,
-      });
+      };
+      if (language) input.language = language;
+      if (prompt) input.initial_prompt = prompt;
 
-      const vtt = result.vtt || buildVtt(result);
+      let result;
+      try {
+        result = await env.AI.run(MODEL, input);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return jsonResponse({ error: `Transcription failed: ${message}` }, 502);
+      }
 
-      return new Response(vtt, {
+      const body = renderTranscript(result, format);
+      if (!body || !body.trim()) {
+        return jsonResponse({ error: "The transcription came back empty" }, 502);
+      }
+
+      const contentType = format === "vtt"
+        ? "text/vtt; charset=utf-8"
+        : format === "srt"
+          ? "application/x-subrip; charset=utf-8"
+          : format === "json"
+            ? "application/json; charset=utf-8"
+            : "text/plain; charset=utf-8";
+
+      const response = new Response(body, {
+        status: 200,
         headers: {
-          'content-type': 'text/vtt; charset=utf-8',
-          'cache-control': 'public, max-age=3600',
-          'access-control-allow-origin': '*',
+          "content-type": contentType,
+          "cache-control": `public, max-age=${cacheTtl}`,
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "content-type, cache-control",
         },
       });
+
+      try {
+        await cache.put(cacheKey, response.clone());
+      } catch (_) {
+        // Ignore cache failures.
+      }
+      return response;
     } catch (error) {
-      return new Response(`Transcribe failed: ${error}`, { status: 500, headers: corsHeaders() });
+      const message = error instanceof Error ? error.message : String(error);
+      const status = /too large/i.test(message) ? 413
+        : /timed out/i.test(message) ? 504
+        : /could not fetch/i.test(message) ? 502
+        : 500;
+      return jsonResponse({ error: message || "Transcribe failed" }, status);
     }
   },
 };
 
-function buildVtt(result) {
-  const segments = result.segments || [];
-  if (segments.length === 0 && result.text) {
-    return `WEBVTT\n\n00:00:00.000 --> 99:00:00.000\n${result.text}\n`;
+// ------------------------------------------------------------------ audio fetch
+
+async function fetchAudio(audioUrl, maxBytes) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(audioUrl, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "user-agent": "PodBox/1.0 (+https://github.com/dwip-the-dev/podbox)",
+        "accept": "audio/*, application/octet-stream, */*",
+      },
+    });
+  } catch (error) {
+    clearTimeout(timer);
+    if (error?.name === "AbortError") throw new Error("Audio download timed out");
+    throw new Error(`Could not fetch audio: ${error instanceof Error ? error.message : error}`);
   }
-  const lines = ['WEBVTT', ''];
-  for (const segment of segments) {
-    const start = segment.start ?? segment.startTime ?? 0;
-    const end = segment.end ?? segment.endTime ?? start + 2;
-    lines.push(`${timestamp(start)} --> ${timestamp(end)}`);
-    lines.push(String(segment.text ?? '').trim());
-    lines.push('');
+  clearTimeout(timer);
+
+  if (!response.ok) {
+    throw new Error(`Could not fetch audio (${response.status})`);
   }
-  return lines.join('\n');
+
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (contentLength > maxBytes) {
+    throw new Error(`Audio is too large (${contentLength} bytes, limit ${maxBytes})`);
+  }
+
+  if (!response.body) {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) throw new Error(`Audio is too large (limit ${maxBytes})`);
+    return buffer;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch (_) {}
+      throw new Error(`Audio is too large (limit ${maxBytes})`);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
 }
 
-function timestamp(seconds) {
+function isBlockedHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host === "0.0.0.0" || host === "::1") return true;
+  if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (/^127\./.test(host)) return true;
+  if (/^10\./.test(host)) return true;
+  if (/^192\.168\./.test(host)) return true;
+  if (/^169\.254\./.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+  return false;
+}
+
+// ------------------------------------------------------------------ output
+
+function normalizeSegments(result) {
+  if (!result) return [];
+  const raw = result.segments
+    || result.transcription_info?.segments
+    || result.result?.segments
+    || (Array.isArray(result) ? result : null);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((segment) => {
+      const start = Number(segment?.start ?? segment?.startTime ?? segment?.start_time ?? 0);
+      const end = Number(segment?.end ?? segment?.endTime ?? segment?.end_time ?? start + 2);
+      const text = String(segment?.text ?? segment?.sentence ?? "").trim();
+      if (!text) return null;
+      const safeStart = Number.isFinite(start) ? Math.max(0, start) : 0;
+      const safeEnd = Number.isFinite(end) && end > safeStart ? end : safeStart + 2;
+      return { start: safeStart, end: safeEnd, text };
+    })
+    .filter(Boolean);
+}
+
+function normalizeText(result) {
+  if (!result) return "";
+  if (typeof result === "string") return result.trim();
+  return String(result.text || result.result?.text || "").trim();
+}
+
+function renderTranscript(result, format) {
+  const text = normalizeText(result);
+  const segments = normalizeSegments(result);
+
+  if (format === "json") {
+    return JSON.stringify({
+      version: "1.0.0",
+      text,
+      segments: segments.map((s) => ({
+        startTime: s.start,
+        endTime: s.end,
+        text: s.text,
+      })),
+    });
+  }
+
+  if (format === "text") {
+    if (segments.length) return segments.map((s) => s.text).join(" ");
+    return text;
+  }
+
+  if (format === "srt") {
+    if (segments.length) {
+      return segments.map((s, i) =>
+        `${i + 1}\n${srtTimestamp(s.start)} --> ${srtTimestamp(s.end)}\n${s.text}`
+      ).join("\n\n") + "\n";
+    }
+    if (text) return `1\n00:00:00,000 --> 99:00:00,000\n${text}\n`;
+    return "";
+  }
+
+  // WebVTT
+  if (result?.vtt && String(result.vtt).trim().startsWith("WEBVTT")) {
+    return String(result.vtt);
+  }
+  if (segments.length) {
+    const lines = ["WEBVTT", ""];
+    for (const s of segments) {
+      lines.push(`${vttTimestamp(s.start)} --> ${vttTimestamp(s.end)}`);
+      lines.push(s.text.replace(/-->/g, "→"));
+      lines.push("");
+    }
+    return lines.join("\n");
+  }
+  if (text) {
+    return `WEBVTT\n\n00:00:00.000 --> 99:00:00.000\n${text.replace(/-->/g, "→")}\n`;
+  }
+  return "";
+}
+
+function vttTimestamp(seconds) {
   const total = Math.max(0, Number(seconds) || 0);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = Math.floor(total % 60);
   const ms = Math.floor((total - Math.floor(total)) * 1000);
-  const pad = (n, len) => String(n).padStart(len, '0');
-  return `${pad(h, 2)}:${pad(m, 2)}:${pad(s, 2)}.${pad(ms, 3)}`;
+  const pad = (n, len = 2) => String(n).padStart(len, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms, 3)}`;
+}
+
+function srtTimestamp(seconds) {
+  return vttTimestamp(seconds).replace(".", ",");
+}
+
+// ------------------------------------------------------------------ helpers
+
+function jsonResponse(payload, status) {
+  return new Response(JSON.stringify(payload, null, 2), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+      "cache-control": status === 200 ? "no-store" : "no-store",
+    },
+  });
 }
 
 function corsHeaders() {
   return {
-    'content-type': 'text/plain; charset=utf-8',
-    'access-control-allow-origin': '*',
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    "access-control-max-age": "86400",
   };
+}
+
+function withCors(headers) {
+  const out = new Headers(headers);
+  out.set("access-control-allow-origin", "*");
+  out.set("access-control-allow-methods", "GET, POST, OPTIONS");
+  out.set("access-control-allow-headers", "content-type");
+  return out;
 }

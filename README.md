@@ -50,19 +50,15 @@ Only needed for episodes with no published transcript.
 cd server
 npm install -g wrangler
 wrangler login
-# create a wrangler.toml with an AI binding:
-#   name = "podbox-transcribe"
-#   main = "transcribe-worker.js"
-#   compatibility_date = "2025-01-01"
-#   [ai]
-#   binding = "AI"
-wrangler deploy
+wrangler deploy   # server/wrangler.toml already sets the AI binding and vars
 ```
 
 Then in PodBox → Settings → *Transcribe endpoint*, paste `https://<your-worker>.workers.dev`.
 
-Workers AI has a free daily allowance; a very long episode may exceed a single request limit
-(the worker returns 413 in that case).
+The worker exposes `GET /health` and `GET /transcribe?url=<audio>&format=vtt|srt|json|text`
+(plus `POST /transcribe` with a JSON body). Results are cached for an hour, audio is capped at
+25 MB, and private/local hosts are blocked. Workers AI has a free daily allowance; a very long
+episode may exceed a single request limit (the worker returns 413 in that case).
 
 ## Build
 

@@ -43,11 +43,14 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward30
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -118,7 +121,13 @@ fun PlayerScreen(
     var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
     var bookmarkTick by remember { mutableStateOf(0) }
     var panelExpanded by remember(episode?.id) { mutableStateOf(false) }
+    var queueExpanded by remember(episode?.id) { mutableStateOf(false) }
     val playerBackdrop = rememberLayerBackdrop()
+
+    // System back minimizes the transcript/queue sheet back to the player first.
+    BackHandler(enabled = panelExpanded || queueExpanded) {
+        if (panelExpanded) panelExpanded = false else queueExpanded = false
+    }
 
     // Dynamic player backdrop: pulled from the episode artwork so the screen feels continuous.
     val accent = rememberArtworkAccent(episode?.podcastArtwork)
@@ -206,7 +215,7 @@ fun PlayerScreen(
                 alpha = 1f - progress * 0.35f
             },
     ) {
-        // ------------------------------------------------------------ top bar + artwork (swipe down to close)
+        // ------------------------------------------------------------ Bitchord-style full-bleed player (swipe down to thereof)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -246,35 +255,36 @@ fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Close",
+                        contentDescription = "Minimize player",
                         tint = Palette.text,
                         modifier = Modifier.size(30.dp),
                     )
                 }
-                Spacer(Modifier.width(2.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (showCaptions) Palette.primaryDim else Color.Transparent)
-                        .border(1.dp, Palette.muted, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (showCaptions) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
                         .clickable {
                             val open = !panelExpanded
                             panelExpanded = open
-                            showCaptions = open
-                            app.store.captionsEnabled = open
+                            if (open) {
+                                showCaptions = true
+                                app.store.captionsEnabled = true
+                            }
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
                         text = "CC",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (showCaptions) Palette.text else Palette.textDim,
+                        color = Palette.text,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -282,36 +292,11 @@ fun PlayerScreen(
                 Text(
                     text = "NOW PLAYING",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Palette.textDim,
-                    letterSpacing = 2.sp,
+                    color = Palette.text.copy(alpha = 0.62f),
+                    letterSpacing = 1.6.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = {
-                    PlayerHub.addBookmark()
-                    bookmarkTick++
-                }) {
-                    Icon(
-                        imageVector = Icons.Rounded.BookmarkAdd,
-                        contentDescription = "Bookmark this moment",
-                        tint = Palette.primary,
-                    )
-                }
-                IconButton(onClick = {
-                    val current = episode ?: return@IconButton
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, current.title + " — " + current.audioUrl)
-                    }
-                    runCatching {
-                        context.startActivity(Intent.createChooser(intent, "Share episode"))
-                    }
-                }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = "Share",
-                        tint = Palette.textDim,
-                    )
-                }
+                Spacer(Modifier.width(48.dp))
             }
 
             if (episode == null) {
@@ -328,20 +313,11 @@ fun PlayerScreen(
                     )
                 }
             } else {
-                // ------------------------------------------------------------ artwork + captions
+                // Full-bleed artwork that melts into the blurred backdrop, like Bitchord.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .aspectRatio(1f)
-                        .shadow(
-                            elevation = 24.dp,
-                            shape = RoundedCornerShape(28.dp),
-                            ambientColor = accent.copy(alpha = 0.55f),
-                            spotColor = Color.Black,
-                        )
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(Palette.cardHigh),
+                        .height(400.dp),
                 ) {
                     if (!episode.podcastArtwork.isNullOrBlank()) {
                         AsyncImage(
@@ -351,24 +327,31 @@ fun PlayerScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (showCaptions && activeCue != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xCC000000))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = activeCue.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.52f to Color.Transparent,
+                                    0.78f to Palette.background.copy(alpha = 0.78f),
+                                    1f to Palette.background,
+                                )
                             )
-                        }
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp, start = 24.dp, end = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Playing from ${episode.podcastTitle}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.86f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -378,12 +361,12 @@ fun PlayerScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // ------------------------------------------------------------ title
+        // ------------------------------------------------------------ title + lyric-style transcript preview
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 22.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -393,20 +376,65 @@ fun PlayerScreen(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = episode.podcastTitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Palette.primary.copy(alpha = 0.8f),
+                    color = Palette.text.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .bouncyClickable(
+                            onClick = {
+                                panelExpanded = true
+                                showCaptions = true
+                                app.store.captionsEnabled = true
+                            },
+                            pressedScale = 0.985f,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = when {
+                            app.transcriptLoading -> "Loading transcript…"
+                            activeCue != null -> activeCue.text
+                            app.transcriptCues.isNotEmpty() -> app.transcriptCues.first().text
+                            else -> "Tap CC to open the transcript"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.text.copy(alpha = 0.74f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        contentDescription = "Open transcript",
+                        tint = Palette.text.copy(alpha = 0.62f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             IconButton(onClick = { app.toggleFavourite(episode) }) {
                 Icon(
                     imageVector = if (app.isFavourite(episode.id)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favourite",
-                    tint = if (app.isFavourite(episode.id)) Palette.danger else Palette.textDim,
+                    tint = if (app.isFavourite(episode.id)) Palette.danger else Palette.text,
+                )
+            }
+            IconButton(onClick = {
+                PlayerHub.addBookmark()
+                bookmarkTick++
+            }) {
+                Icon(
+                    imageVector = Icons.Rounded.BookmarkAdd,
+                    contentDescription = "Bookmark this moment",
+                    tint = Palette.text,
                 )
             }
         }
@@ -475,81 +503,115 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
 
-        // ------------------------------------------------------------ controls
+        // ------------------------------------------------------------ transport (Bitchord flat white glyphs)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 26.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ControlButton(
-                icon = Icons.Rounded.Loop,
-                label = "${ui.speed}x",
-                onClick = {
-                    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-                    val current = speeds.indexOfFirst { kotlin.math.abs(it - ui.speed) < 0.01f }.coerceAtLeast(0)
-                    PlayerHub.setSpeed(speeds[(current + 1) % speeds.size])
-                },
-            )
-            ControlButton(
                 icon = Icons.Rounded.Replay10,
-                label = "10",
+                label = "10s",
                 onClick = { PlayerHub.seekBy(-10_000) },
             )
             Box(contentAlignment = Alignment.Center) {
                 if (ui.isPlaying && !ui.isBuffering) PulsingHalo(active = true)
                 Box(
                     modifier = Modifier
-                        .size(74.dp)
-                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.9f)
-                        .clip(CircleShape)
-                        .background(Palette.text),
+                        .size(90.dp)
+                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.9f),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (ui.isBuffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(30.dp),
-                            color = Palette.onPrimary,
+                            modifier = Modifier.size(34.dp),
+                            color = Palette.text,
                             strokeWidth = 2.5.dp,
                         )
                     } else {
                         Icon(
                             imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play/Pause",
-                            tint = Palette.onPrimary,
-                            modifier = Modifier.size(36.dp),
+                            tint = Palette.text,
+                            modifier = Modifier.size(62.dp),
                         )
                     }
                 }
             }
             ControlButton(
                 icon = Icons.Rounded.Forward30,
-                label = "30",
+                label = "30s",
                 onClick = { PlayerHub.seekBy(30_000) },
-            )
-            ControlButton(
-                icon = Icons.Rounded.Bedtime,
-                label = if (sleepRemaining > 0) formatClock(sleepRemaining) else "Sleep",
-                onClick = { showSleepDialog = true },
             )
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
+
+        // ------------------------------------------------------------ bottom action row (lyrics-style)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 30.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerActionButton(
+                icon = Icons.Rounded.ClosedCaption,
+                label = if (panelExpanded) "Transcript" else "CC",
+                active = panelExpanded,
+                onClick = {
+                    val open = !panelExpanded
+                    panelExpanded = open
+                    queueExpanded = false
+                    if (open) {
+                        showCaptions = true
+                        app.store.captionsEnabled = true
+                    }
+                },
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.Loop,
+                label = "${ui.speed}x",
+                active = ui.speed != 1f,
+                onClick = {
+                    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+                    val current = speeds.indexOfFirst { kotlin.math.abs(it - ui.speed) < 0.01f }.coerceAtLeast(0)
+                    PlayerHub.setSpeed(speeds[(current + 1) % speeds.size])
+                },
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.QueueMusic,
+                label = "Queue",
+                active = queueExpanded,
+                onClick = {
+                    queueExpanded = !queueExpanded
+                    panelExpanded = false
+                },
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.Bedtime,
+                label = if (sleepRemaining > 0) formatClock(sleepRemaining) else "Sleep",
+                active = sleepRemaining > 0,
+                onClick = { showSleepDialog = true },
+            )
+        }
 
         Spacer(Modifier.weight(1f))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 18.dp),
+                .padding(bottom = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Tap CC to open the transcript · swipe down to minimize",
-                style = MaterialTheme.typography.bodySmall,
+                text = "Swipe down to minimize · tap the preview to read the transcript",
+                style = MaterialTheme.typography.labelSmall,
                 color = Palette.textFaint,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -602,8 +664,6 @@ fun PlayerScreen(
                             onDragEnd = {
                                 if (collapseDrag > collapseThreshold) {
                                     panelExpanded = false
-                                    showCaptions = false
-                                    app.store.captionsEnabled = false
                                 }
                                 collapseDrag = 0f
                             },
@@ -612,24 +672,53 @@ fun PlayerScreen(
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = {
-                    panelExpanded = false
-                    showCaptions = false
-                    app.store.captionsEnabled = false
-                }) {
+                IconButton(onClick = { panelExpanded = false }) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Minimize panel",
+                        contentDescription = "Minimize transcript",
                         tint = Palette.text,
                         modifier = Modifier.size(30.dp),
                     )
                 }
-                Text(
-                    text = "Transcript",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Palette.text,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Palette.cardHigh),
+                ) {
+                    if (!episode?.podcastArtwork.isNullOrBlank()) {
+                        AsyncImage(
+                            model = episode?.podcastArtwork,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = episode?.title ?: "",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = episode?.podcastTitle ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.textDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = { app.toggleFavourite(episode) }) {
+                    Icon(
+                        imageVector = if (app.isFavourite(episode.id)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favourite",
+                        tint = if (app.isFavourite(episode.id)) Palette.danger else Palette.text,
+                    )
+                }
                 IconButton(onClick = {
                     PlayerHub.addBookmark()
                     bookmarkTick++
@@ -637,7 +726,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.BookmarkAdd,
                         contentDescription = "Bookmark this moment",
-                        tint = Palette.primary,
+                        tint = Palette.text,
                     )
                 }
             }
@@ -658,6 +747,93 @@ fun PlayerScreen(
             }
         }
     }
+    }
+
+    // ------------------------------------------------------------ queue sheet (Bitchord "Continue Playing")
+    AnimatedVisibility(
+        visible = queueExpanded && episode != null,
+        enter = slideInVertically(tween(300)) { it } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(160)),
+    ) {
+        var queueDrag by remember { mutableStateOf(0f) }
+        val queueThreshold = with(LocalDensity.current) { 80.dp.toPx() }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            backdropTop.copy(alpha = 0.96f),
+                            Palette.background,
+                            Palette.background,
+                        )
+                    )
+                ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.24f)),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, amount ->
+                                change.consume()
+                                queueDrag += amount
+                            },
+                            onDragEnd = {
+                                if (queueDrag > queueThreshold) queueExpanded = false
+                                queueDrag = 0f
+                            },
+                            onDragCancel = { queueDrag = 0f },
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { queueExpanded = false }) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Minimize queue",
+                        tint = Palette.text,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Continue Playing",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Palette.text,
+                    )
+                    Text(
+                        text = "From ${episode?.podcastTitle ?: ""}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.textDim,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .liquidGlass(playerBackdrop, radius = 26, frosted = true)
+            ) {
+                QueuePanel(app = app)
+            }
+        }
     }
 
     if (showSleepDialog) {
@@ -790,6 +966,45 @@ private fun ControlButton(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = Palette.textDim,
+        )
+    }
+}
+
+@Composable
+private fun PlayerActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .bouncyClickable(onClick = onClick, pressedScale = 0.9f)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (active) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.07f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) Palette.text else Palette.text.copy(alpha = 0.72f),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) Palette.text else Palette.textDim,
+            maxLines = 1,
         )
     }
 }
@@ -963,7 +1178,8 @@ private fun TranscriptPanel(
                 Text(
                     text = paragraph.text,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        lineHeight = 26.sp,
+                        fontSize = 19.sp,
+                        lineHeight = 29.sp,
                         fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                     color = when {
