@@ -31,10 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Episode
 import com.dwip.podbox.play.PlayerHub
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +66,7 @@ fun HomeScreen(
     onGoSearch: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("All") }
     val playerUi by PlayerHub.ui.collectAsState()
 
@@ -84,10 +89,24 @@ fun HomeScreen(
         combined.addAll(fromSubs.filter { it.id != last?.id })
         combined.filter { it.id != upNext?.id }.take(8)
     }
-    val browseShelves = remember(app.discover) {
-        app.discover.entries.take(2)
+    val browseShelves = remember(app.discover, app.discoverExtra) {
+        app.discover.entries.map { it.key to it.value } + app.discoverExtra
+    }
+    val showGoTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 3 }
+    }
+    val nearBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && last >= total - 3
+        }
+    }
+    LaunchedEffect(nearBottom) {
+        if (nearBottom) app.loadMoreDiscover()
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     PullToRefreshBox(
         isRefreshing = app.feedLoading,
         onRefresh = { app.refreshSubscriptions() },
@@ -176,17 +195,6 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.height(24.dp))
                     }
-                }
-            } else if (!app.feedLoading) {
-                item {
-                    EmptyStateCard(
-                        title = "Start your library",
-                        body = "Follow a few podcasts and their newest episodes will land here, just like Apple Podcasts.",
-                        actionLabel = "Find podcasts",
-                        onAction = onGoSearch,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                    Spacer(Modifier.height(24.dp))
                 }
             }
 
@@ -279,12 +287,19 @@ fun HomeScreen(
                 }
             }
 
-            // ------------------------------------------------------ browse shelves
+            // ------------------------------------------------------ explore shelves (endless)
             if (browseShelves.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(20.dp))
+                    SectionHeader(
+                        title = "Explore More",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                }
                 browseShelves.forEach { (genre, podcasts) ->
                     item(key = "browse_$genre") {
                         Column {
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(20.dp))
                             SectionHeader(
                                 title = "Top in $genre",
                                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -294,7 +309,7 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(horizontal = 20.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                items(podcasts.take(10), key = { "browse_${genre}_${it.feedUrl}" }) { podcast ->
+                                items(podcasts.take(12), key = { "browse_${genre}_${it.feedUrl}" }) { podcast ->
                                     PodcastTile(
                                         podcast = podcast,
                                         onClick = { onOpenPodcast(podcast) },
@@ -305,7 +320,49 @@ fun HomeScreen(
                     }
                 }
             }
+
+            item {
+                if (app.discoverMoreLoading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ShimmerBox(
+                            modifier = Modifier.size(88.dp),
+                            radius = 18,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            ShimmerBox(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.7f)
+                                    .height(16.dp),
+                                radius = 6,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            ShimmerBox(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.45f)
+                                    .height(12.dp),
+                                radius = 6,
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
         }
+    }
+    ScrollToTopButton(
+        visible = showGoTop,
+        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 18.dp, bottom = 152.dp),
+    )
     }
 }
 

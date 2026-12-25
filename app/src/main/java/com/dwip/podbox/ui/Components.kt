@@ -1,27 +1,35 @@
 package com.dwip.podbox.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,15 +45,18 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,8 +66,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +90,9 @@ import com.dwip.podbox.play.PlayerHub
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // ----------------------------------------------------------------- formatting
 
@@ -515,22 +530,39 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
         animationSpec = tween(240),
         label = "miniProgress",
     )
-    var dragOffset by remember { mutableStateOf(0f) }
-    val openThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    val openThreshold = with(LocalDensity.current) { 52.dp.toPx() }
+    val settle = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .graphicsLayer { translationY = dragOffset }
+            .graphicsLayer {
+                translationY = dragOffset.value
+                val lift = (-dragOffset.value / openThreshold).coerceIn(0f, 1f)
+                scaleX = 1f - lift * 0.03f
+                scaleY = 1f + lift * 0.045f
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            }
             .liquidGlass(backdrop, radius = 24)
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta ->
-                    dragOffset = (dragOffset + delta).coerceIn(-180f, 0f)
+                    scope.launch {
+                        dragOffset.snapTo((dragOffset.value + delta).coerceIn(-220f, 0f))
+                    }
                 },
                 onDragStopped = { velocity ->
-                    if (dragOffset < -openThreshold || velocity < -900f) onOpen()
-                    dragOffset = 0f
+                    if (dragOffset.value < -openThreshold || velocity < -800f) {
+                        scope.launch {
+                            dragOffset.animateTo(-openThreshold * 1.6f, spring(0.85f, 340f))
+                            onOpen()
+                            dragOffset.snapTo(0f)
+                        }
+                    } else {
+                        scope.launch { dragOffset.animateTo(0f, settle) }
+                    }
                 },
             )
             .bouncyClickable(onClick = onOpen, pressedScale = 0.985f)
@@ -634,54 +666,146 @@ enum class PodBoxTab(val label: String, val icon: ImageVector, val route: String
 
 @Composable
 fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop: Backdrop? = null) {
-    Row(
+    val tabs = PodBoxTab.entries
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val selectedIndex = tabs.indexOf(current).coerceAtLeast(0)
+    var dragPosition by remember { mutableStateOf<Float?>(null) }
+    val pillIndex = remember { Animatable(selectedIndex.toFloat()) }
+    val settle = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+
+    LaunchedEffect(selectedIndex) {
+        if (dragPosition == null) {
+            pillIndex.animateTo(selectedIndex.toFloat(), settle)
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .liquidGlass(backdrop, radius = 28)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+            .height(68.dp)
     ) {
-        PodBoxTab.entries.forEach { tab ->
-            val selected = tab == current
-            val pillColor by animateColorAsState(
-                targetValue = if (selected) Palette.primary.copy(alpha = 0.18f) else Color.Transparent,
-                animationSpec = tween(240),
-                label = "tabPill",
-            )
-            val tint by animateColorAsState(
-                targetValue = if (selected) Palette.text else Palette.textFaint,
-                animationSpec = tween(220),
-                label = "tabTint",
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+        val innerPad = 4.dp
+        val tabWidth = (maxWidth - innerPad * 2) / tabs.size
+        val tabWidthPx = with(density) { tabWidth.toPx() }
+        val pillPosition = dragPosition ?: pillIndex.value
+        val activeIndex = pillPosition.roundToInt().coerceIn(0, tabs.lastIndex)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPad)
+        ) {
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.92f)
-                    .padding(vertical = 4.dp),
+                    .offset { IntOffset((pillPosition * tabWidthPx).roundToInt(), 0) }
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .padding(vertical = 1.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Palette.primary.copy(alpha = 0.20f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(tabs, tabWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                val start = (offset.x / tabWidthPx).coerceIn(0f, tabs.lastIndex.toFloat())
+                                dragPosition = start
+                                scope.launch { pillIndex.snapTo(start) }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                val previous = dragPosition ?: pillIndex.value
+                                val next = (previous + dragAmount / tabWidthPx)
+                                    .coerceIn(0f, tabs.lastIndex.toFloat())
+                                dragPosition = next
+                                scope.launch { pillIndex.snapTo(next) }
+                            },
+                            onDragEnd = {
+                                val target = (dragPosition ?: pillIndex.value)
+                                    .roundToInt().coerceIn(0, tabs.lastIndex)
+                                dragPosition = null
+                                val targetTab = tabs[target]
+                                if (targetTab != current) {
+                                    onSelect(targetTab)
+                                } else {
+                                    scope.launch { pillIndex.animateTo(target.toFloat(), settle) }
+                                }
+                            },
+                            onDragCancel = {
+                                dragPosition = null
+                                scope.launch { pillIndex.animateTo(selectedIndex.toFloat(), settle) }
+                            },
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(pillColor)
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp),
+                tabs.forEachIndexed { index, tab ->
+                    val active = index == activeIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (active) Palette.text else Palette.textFaint,
+                        animationSpec = tween(200),
+                        label = "tabTint",
                     )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.93f),
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = TextStyles.labelSmall,
+                            color = tint,
+                        )
+                    }
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = tab.label,
-                    style = TextStyles.labelSmall,
-                    color = tint,
-                )
             }
+        }
+    }
+}
+
+/** Floating scroll-to-top glass button used by long feeds. */
+@Composable
+fun ScrollToTopButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(220), initialScale = 0.7f),
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.scaleOut(tween(180), targetScale = 0.7f),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .bouncyClickable(onClick = onClick, pressedScale = 0.88f)
+                .liquidGlass(null, radius = 23)
+                .background(Palette.primary.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Back to top",
+                tint = Palette.text,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }

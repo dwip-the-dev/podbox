@@ -164,6 +164,7 @@ private fun PodBoxRoot(app: AppState) {
                             },
                             onOpenPlayer = { showPlayer = true },
                             onOpenSettings = { showSettings = true },
+                            onGoDiscover = { tab = PodBoxTab.Discover },
                         )
                     }
                 }

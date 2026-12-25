@@ -75,6 +75,21 @@ class AppState(context: Context) {
     var discoverLoading by mutableStateOf(false)
         private set
 
+    var discoverExtra by mutableStateOf<List<Pair<String, List<Podcast>>>>(emptyList())
+        private set
+
+    var discoverMoreLoading by mutableStateOf(false)
+        private set
+
+    private val extraTopics = listOf(
+        "Trending Podcasts", "Best Podcasts", "New Podcasts", "Podcast Interviews",
+        "Storytelling", "Daily News", "Mindfulness", "Startups", "Books", "Film",
+        "Music", "History", "Comedy", "True Crime Stories", "Science Explained",
+        "Health & Wellness", "Culture", "Ideas", "Big Ideas", "Conversations",
+    )
+    private var extraTopicIndex = 0
+    private val seenExtraFeeds = mutableSetOf<String>()
+
     // ------------------------------------------------------------- search
 
     var searchQuery by mutableStateOf("")
@@ -211,6 +226,23 @@ class AppState(context: Context) {
             }
             if (result.isNotEmpty()) discover = result
             discoverLoading = false
+        }
+    }
+
+    /** Loads another shelf of podcasts for the endless home feed. */
+    fun loadMoreDiscover() {
+        if (discoverMoreLoading) return
+        if (extraTopicIndex >= extraTopics.size) return
+        scope.launch {
+            discoverMoreLoading = true
+            val result = withContext(Dispatchers.IO) {
+                val topic = extraTopics[extraTopicIndex]
+                val list = Itunes.search(topic, 24).filter { seenExtraFeeds.add(it.feedUrl) }
+                extraTopicIndex++
+                if (list.isNotEmpty()) topic to list else null
+            }
+            if (result != null) discoverExtra = discoverExtra + result
+            discoverMoreLoading = false
         }
     }
 

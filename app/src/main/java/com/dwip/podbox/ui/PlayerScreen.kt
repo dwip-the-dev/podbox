@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +67,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,6 +101,7 @@ import com.dwip.podbox.data.Transcripts
 import com.dwip.podbox.play.PlayerHub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -106,7 +112,7 @@ fun PlayerScreen(
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode
     val context = LocalContext.current
-    var tab by remember { mutableStateOf("Transcript") }
+    val playerScope = rememberCoroutineScope()
     var showCaptions by remember { mutableStateOf(app.store.captionsEnabled) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
@@ -119,11 +125,14 @@ fun PlayerScreen(
     val backdropTop = remember(accent) { lerp(Palette.background, accent, 0.38f) }
 
     // Swipe down on the top area to collapse the player back to the mini player.
-    var collapseOffset by remember { mutableStateOf(0f) }
+    val collapseOffset = remember { Animatable(0f) }
     val closeThreshold = with(LocalDensity.current) { 110.dp.toPx() }
     val dismissDrag = rememberDraggableState { delta ->
-        collapseOffset = (collapseOffset + delta).coerceAtLeast(0f)
+        playerScope.launch {
+            collapseOffset.snapTo((collapseOffset.value + delta).coerceAtLeast(0f))
+        }
     }
+    val minimizeSpring = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
 
     // Load the subtitle track and chapter markers whenever the episode changes.
     LaunchedEffect(episode?.id) {
@@ -147,15 +156,6 @@ fun PlayerScreen(
         derivedStateOf { Transcripts.activeIndex(cues, positionState.value) }
     }
     val activeCue: Cue? = cues.getOrNull(activeCueIndex)
-    val tabs = buildList {
-        add("Transcript")
-        if (app.chapters.isNotEmpty()) add("Chapters")
-        add("Queue")
-        add("Show notes")
-    }
-    LaunchedEffect(app.chapters) {
-        if (tab == "Chapters" && app.chapters.isEmpty()) tab = "Transcript"
-    }
 
     Box(modifier = Modifier.fillMaxSize().background(Palette.background)) {
         // Blurred full-bleed artwork backdrop (BitChord-style now-playing backdrop).
@@ -198,8 +198,12 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = collapseOffset
-                alpha = (1f - collapseOffset / (closeThreshold * 3f)).coerceIn(0.55f, 1f)
+                val progress = (collapseOffset.value / (closeThreshold * 4f)).coerceIn(0f, 1f)
+                translationY = collapseOffset.value
+                scaleX = 1f - progress * 0.06f
+                scaleY = 1f - progress * 0.06f
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                alpha = 1f - progress * 0.35f
             },
     ) {
         // ------------------------------------------------------------ top bar + artwork (swipe down to close)
@@ -210,15 +214,39 @@ fun PlayerScreen(
                     orientation = Orientation.Vertical,
                     state = dismissDrag,
                     onDragStopped = { velocity ->
-                        if (collapseOffset > closeThreshold || velocity > 900f) onClose()
-                        collapseOffset = 0f
+                        if (collapseOffset.value > closeThreshold || velocity > 900f) {
+                            playerScope.launch {
+                                collapseOffset.animateTo(
+                                    targetValue = closeThreshold * 7f,
+                                    animationSpec = spring(0.92f, 260f),
+                                )
+                                onClose()
+                                collapseOffset.snapTo(0f)
+                            }
+                        } else {
+                            playerScope.launch { collapseOffset.animateTo(0f, minimizeSpring) }
+                        }
                     },
                 ),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.22f)),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
@@ -236,8 +264,10 @@ fun PlayerScreen(
                         .background(if (showCaptions) Palette.primaryDim else Color.Transparent)
                         .border(1.dp, Palette.muted, RoundedCornerShape(8.dp))
                         .clickable {
-                            showCaptions = !showCaptions
-                            app.store.captionsEnabled = showCaptions
+                            val open = !panelExpanded
+                            panelExpanded = open
+                            showCaptions = open
+                            app.store.captionsEnabled = open
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -509,103 +539,18 @@ fun PlayerScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // ------------------------------------------------------------ tabs
-        var tabDrag by remember { mutableStateOf(0f) }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .pointerInput(tabs) {
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            tabDrag += dragAmount
-                        },
-                        onDragEnd = {
-                            if (tabDrag < -36f) {
-                                val next = (tabs.indexOf(tab) + 1).coerceAtMost(tabs.lastIndex)
-                                tab = tabs[next]
-                            } else if (tabDrag > 36f) {
-                                val prev = (tabs.indexOf(tab) - 1).coerceAtLeast(0)
-                                tab = tabs[prev]
-                            }
-                            tabDrag = 0f
-                        },
-                        onDragCancel = { tabDrag = 0f },
-                    )
-                },
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            tabs.forEach { label ->
-                val selected = tab == label
-                Column(
-                    modifier = Modifier.clickable {
-                        tab = label
-                        panelExpanded = true
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Palette.text else Palette.textDim,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(52.dp)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (selected) Palette.primary else Color.Transparent)
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // ------------------------------------------------------------ panel
+        Spacer(Modifier.weight(1f))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .liquidGlass(playerBackdrop, radius = 26)
-        ) {
-            when (tab) {
-                "Transcript" -> TranscriptPanel(
-                    app = app,
-                    cues = cues,
-                    activeCueIndex = activeCueIndex,
-                    bookmarkTick = bookmarkTick,
-                    onSeek = { ms -> PlayerHub.seekTo(ms) },
-                )
-                "Chapters" -> ChaptersPanel(app, ui.positionMs)
-                "Queue" -> QueuePanel(app)
-                else -> ShowNotesPanel(episode)
-            }
-        }
-
-        // ------------------------------------------------------------ expand handle
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(bottom = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .bouncyClickable(onClick = { panelExpanded = true }, pressedScale = 0.95f)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = "Expand panel",
-                    tint = Palette.textDim,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            Text(
+                text = "Tap CC to open the transcript · swipe down to minimize",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.textFaint,
+            )
         }
     }
 
@@ -615,9 +560,8 @@ fun PlayerScreen(
         enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)),
         exit = slideOutVertically(tween(280)) { it } + fadeOut(tween(180)),
     ) {
-        val currentEpisode = episode ?: return@AnimatedVisibility
         var collapseDrag by remember { mutableStateOf(0f) }
-        val collapseThreshold = with(LocalDensity.current) { 70.dp.toPx() }
+        val collapseThreshold = with(LocalDensity.current) { 80.dp.toPx() }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -631,10 +575,24 @@ fun PlayerScreen(
                     )
                 ),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.24f)),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onVerticalDrag = { change, amount ->
@@ -642,7 +600,11 @@ fun PlayerScreen(
                                 collapseDrag += amount
                             },
                             onDragEnd = {
-                                if (collapseDrag > collapseThreshold) panelExpanded = false
+                                if (collapseDrag > collapseThreshold) {
+                                    panelExpanded = false
+                                    showCaptions = false
+                                    app.store.captionsEnabled = false
+                                }
                                 collapseDrag = 0f
                             },
                             onDragCancel = { collapseDrag = 0f },
@@ -650,7 +612,11 @@ fun PlayerScreen(
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { panelExpanded = false }) {
+                IconButton(onClick = {
+                    panelExpanded = false
+                    showCaptions = false
+                    app.store.captionsEnabled = false
+                }) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Minimize panel",
@@ -659,7 +625,7 @@ fun PlayerScreen(
                     )
                 }
                 Text(
-                    text = tab,
+                    text = "Transcript",
                     style = MaterialTheme.typography.titleLarge,
                     color = Palette.text,
                     modifier = Modifier.weight(1f),
@@ -675,36 +641,6 @@ fun PlayerScreen(
                     )
                 }
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                tabs.forEach { label ->
-                    val selected = tab == label
-                    Column(
-                        modifier = Modifier.clickable { tab = label },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) Palette.text else Palette.textDim,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(if (selected) Palette.primary else Color.Transparent)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -712,18 +648,13 @@ fun PlayerScreen(
                     .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                     .liquidGlass(playerBackdrop, radius = 26, frosted = true)
             ) {
-                when (tab) {
-                    "Transcript" -> TranscriptPanel(
-                        app = app,
-                        cues = cues,
-                        activeCueIndex = activeCueIndex,
-                        bookmarkTick = bookmarkTick,
-                        onSeek = { ms -> PlayerHub.seekTo(ms) },
-                    )
-                    "Chapters" -> ChaptersPanel(app, ui.positionMs)
-                    "Queue" -> QueuePanel(app)
-                    else -> ShowNotesPanel(currentEpisode)
-                }
+                TranscriptPanel(
+                    app = app,
+                    cues = cues,
+                    activeCueIndex = activeCueIndex,
+                    bookmarkTick = bookmarkTick,
+                    onSeek = { ms -> PlayerHub.seekTo(ms) },
+                )
             }
         }
     }

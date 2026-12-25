@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Podcast
+import kotlinx.coroutines.launch
 
 @Composable
 fun DiscoverScreen(
@@ -46,8 +50,13 @@ fun DiscoverScreen(
     onOpenPodcast: (Podcast) -> Unit,
 ) {
     var genre by remember { mutableStateOf("Technology") }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 140.dp),
     ) {
@@ -129,6 +138,14 @@ fun DiscoverScreen(
                 }
             }
         }
+    }
+    ScrollToTopButton(
+        visible = showGoTop,
+        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 18.dp, bottom = 152.dp),
+    )
     }
 }
 
