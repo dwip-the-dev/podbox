@@ -199,18 +199,36 @@ export default {
 async function fetchAudio(audioUrl, maxBytes) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  let current = audioUrl;
   let response;
   try {
-    response = await fetch(audioUrl, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "user-agent": "PodBox/1.0 (+https://github.com/dwip-the-dev/podbox)",
-        "accept": "audio/*, application/octet-stream, */*",
-        // Only transcribe the first maxBytes so 1+ hour episodes still return synced captions.
-        "range": `bytes=0-${maxBytes - 1}`,
-      },
-    });
+    // Follow redirects manually so every hop is re-checked against the SSRF blocklist.
+    for (let hop = 0; hop <= 8; hop++) {
+      const parsed = new URL(current);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("Only http and https audio URLs are supported");
+      }
+      if (isBlockedHost(parsed.hostname)) {
+        throw new Error("That host is not allowed");
+      }
+      response = await fetch(current, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "user-agent": "PodBox/1.0 (+https://github.com/dwip-the-dev/podbox)",
+          "accept": "audio/*, application/octet-stream, */*",
+          // Only transcribe the first maxBytes so 1+ hour episodes still return synced captions.
+          "range": `bytes=0-${maxBytes - 1}`,
+        },
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) throw new Error(`Could not fetch audio (${response.status})`);
+        current = new URL(location, current).toString();
+        continue;
+      }
+      break;
+    }
   } catch (error) {
     clearTimeout(timer);
     if (error?.name === "AbortError") throw new Error("Audio download timed out");
@@ -218,8 +236,8 @@ async function fetchAudio(audioUrl, maxBytes) {
   }
   clearTimeout(timer);
 
-  if (!response.ok) {
-    throw new Error(`Could not fetch audio (${response.status})`);
+  if (!response || !response.ok) {
+    throw new Error(`Could not fetch audio (${response?.status || 502})`);
   }
 
   if (!response.body) {
@@ -254,13 +272,16 @@ async function fetchAudio(audioUrl, maxBytes) {
 
 function isBlockedHost(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host === "0.0.0.0" || host === "::1") return true;
+  if (host === "localhost" || host === "0.0.0.0" || host === "::" || host === "::1") return true;
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
   if (/^127\./.test(host)) return true;
   if (/^10\./.test(host)) return true;
   if (/^192\.168\./.test(host)) return true;
   if (/^169\.254\./.test(host)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return true; // CGNAT
+  if (/^(fc|fd|fe[89ab])[0-9a-f]:/.test(host)) return true; // IPv6 ULA / link-local
+  if (/^::ffff:(127|10|192\.168|169\.254)/.test(host)) return true;
   return false;
 }
 

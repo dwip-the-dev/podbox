@@ -243,7 +243,7 @@ class Store(context: Context) {
                 ?: continue
             for (ms in bookmarks(id)) out += meta to ms
         }
-        return out.sortedByDescending { it.second }
+        return out.sortedWith(compareByDescending<Pair<Episode, Long>> { it.first.pubDate }.thenBy { it.second })
     }
 
     // -------------------------------------------------------------- history & auto-download

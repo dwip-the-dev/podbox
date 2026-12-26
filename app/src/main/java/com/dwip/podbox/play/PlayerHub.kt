@@ -55,6 +55,9 @@ object PlayerHub {
     /** Optional hook so the app can react when the queue finishes an episode. */
     var onFinished: (() -> Unit)? = null
 
+    /** Notifies the UI layer when an episode's played flag changes naturally. */
+    var onPlayedChanged: ((String, Boolean) -> Unit)? = null
+
     fun init(context: Context, store: Store) {
         if (controller != null) return
         this.store = store
@@ -70,8 +73,9 @@ object PlayerHub {
                         c.addListener(object : Player.Listener {
                             override fun onPlaybackStateChanged(playbackState: Int) {
                                 if (playbackState == Player.STATE_ENDED) {
-                                    onFinished?.invoke()
+                                    // Mark the outgoing episode before onFinished swaps in the next one.
                                     onEpisodeEnded()
+                                    onFinished?.invoke()
                                 }
                                 push()
                             }
@@ -102,7 +106,7 @@ object PlayerHub {
                     }
                 } catch (_: Throwable) {
                 }
-                startTicker()
+                if (controller != null) startTicker()
             },
             ContextCompat.getMainExecutor(appContext),
         )
@@ -303,13 +307,16 @@ object PlayerHub {
         val ep = _ui.value.episode ?: return
         store?.setProgress(ep.id, 0L)
         store?.setPlayed(ep.id, true)
+        onPlayedChanged?.invoke(ep.id, true)
     }
 
     // ------------------------------------------------------------- sleep timer
 
+    private var volumeBeforeSleep = 1f
+
     fun startSleepTimer(minutes: Int) {
         sleepJob?.cancel()
-        runCatching { controller?.volume = 1f }
+        volumeBeforeSleep = controller?.volume ?: 1f
         if (minutes <= 0) {
             sleepJob = null
             _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
@@ -335,14 +342,14 @@ object PlayerHub {
             delay(150)
         }
         c.pause()
-        runCatching { c.volume = 1f }
+        runCatching { c.volume = volumeBeforeSleep }
         saveProgress()
     }
 
     fun cancelSleepTimer() {
         sleepJob?.cancel()
         sleepJob = null
-        runCatching { controller?.volume = 1f }
+        runCatching { controller?.volume = volumeBeforeSleep }
         _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
     }
 

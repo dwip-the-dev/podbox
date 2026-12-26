@@ -36,6 +36,7 @@ object Downloads {
     private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val states: StateFlow<Map<String, DownloadState>> = _states
     private val jobs = mutableMapOf<String, Job>()
+    private var appContext: Context? = null
 
     fun directory(context: Context): File = File(context.filesDir, "audio").apply { mkdirs() }
 
@@ -49,6 +50,7 @@ object Downloads {
 
     fun start(context: Context, episode: Episode, onDone: (Episode) -> Unit = {}) {
         val appContext = context.applicationContext
+        this.appContext = appContext
         if (jobs[episode.id]?.isActive == true) return
         if (isDownloaded(appContext, episode.id)) {
             update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
@@ -86,6 +88,7 @@ object Downloads {
     fun cancel(episodeId: String) {
         jobs[episodeId]?.cancel()
         jobs.remove(episodeId)
+        appContext?.let { clearNotification(it, episodeId) }
         update(episodeId) { it.copy(status = DownloadStatus.FAILED, progress = 0f) }
     }
 

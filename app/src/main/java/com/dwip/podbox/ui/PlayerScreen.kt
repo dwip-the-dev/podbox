@@ -198,8 +198,11 @@ fun PlayerScreen(
     )
 
     LaunchedEffect(episode?.id, app.settingsRevision) {
-        if (episode != null && (app.transcriptEpisode?.id != episode.id || app.transcriptCues.isEmpty())) {
-            app.loadTranscript(episode)
+        if (episode != null) {
+            app.loadChapters(episode)
+            if (app.transcriptEpisode?.id != episode.id || app.transcriptCues.isEmpty()) {
+                app.loadTranscript(episode)
+            }
         }
         activeTab = null
     }
@@ -482,6 +485,7 @@ fun PlayerScreen(
             app = app,
             episode = episode,
             onClose = { showBookmarks = false },
+            onChanged = { bookmarkRevision++ },
         )
     }
 }
@@ -1686,6 +1690,7 @@ private fun BookmarksDialog(
     app: AppState,
     episode: Episode,
     onClose: () -> Unit,
+    onChanged: () -> Unit,
 ) {
     var revision by remember { mutableStateOf(0) }
     val marks = remember(episode.id, revision) { app.bookmarksFor(episode.id) }
@@ -1702,7 +1707,7 @@ private fun BookmarksDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .bouncyClickable(onClick = { PlayerHub.seekTo(ms); onClose() }, pressedScale = 0.98f)
+                                .bouncyClickable(onClick = { app.playAt(episode, ms); onClose() }, pressedScale = 0.98f)
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1715,7 +1720,7 @@ private fun BookmarksDialog(
                                 tint = Color.White.copy(alpha = 0.55f),
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .clickable { app.removeBookmark(episode.id, ms); revision++ }
+                                    .clickable { app.removeBookmark(episode.id, ms); revision++; onChanged() }
                                     .padding(6.dp),
                             )
                         }
@@ -1727,6 +1732,7 @@ private fun BookmarksDialog(
             TextButton(onClick = {
                 PlayerHub.addBookmark()
                 revision++
+                onChanged()
             }) { Text("Add current moment", color = Palette.primary) }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Close", color = Color.White) } },

@@ -81,9 +81,15 @@ object Transcripts {
                 if (cues.isNotEmpty()) channel.send(cues)
             }
         }
+        // Sentinel returns an empty list once all providers finish with nothing, so the UI never hangs.
+        val sentinel = launch(Dispatchers.IO) {
+            jobs.joinAll()
+            channel.trySend(emptyList())
+        }
         try {
             channel.receive()
         } finally {
+            sentinel.cancel()
             jobs.forEach { it.cancel() }
             channel.close()
         }

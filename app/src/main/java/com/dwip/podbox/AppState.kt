@@ -209,6 +209,9 @@ class AppState(context: Context) {
 
     fun start() {
         PlayerHub.init(appContext, store)
+        PlayerHub.onPlayedChanged = { id, played ->
+            this.played = store.setPlayed(id, played)
+        }
         PlayerHub.onFinished = {
             if (stopAtEpisodeEnd) {
                 stopAtEpisodeEnd = false
@@ -235,10 +238,14 @@ class AppState(context: Context) {
         if (!isPlayed) store.setProgress(episode.id, 0L)
     }
 
-    fun refreshSubscriptions() {
-        scope.launch {
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
+    fun refreshSubscriptions(force: Boolean = false) {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             feedLoading = true
             val subs = subscriptions
+            if (force) subs.forEach { feedCache.remove(it.feedUrl) }
             val episodes = mutableListOf<Episode>()
             withContext(Dispatchers.IO) {
                 subs.forEach { podcast ->
@@ -253,6 +260,7 @@ class AppState(context: Context) {
                     }
                 }
             }
+            if (!isActive) return@launch
             val fresh = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
             latestEpisodes = fresh
             feedLoading = false
@@ -298,6 +306,18 @@ class AppState(context: Context) {
         }
     }
 
+    /** Lazily loads a Discover genre the user tapped (or retries it). */
+    fun loadGenre(genre: String, force: Boolean = false) {
+        if (!force && discover.containsKey(genre)) return
+        if (discoverLoading) return
+        scope.launch {
+            discoverLoading = true
+            val list = withContext(Dispatchers.IO) { Itunes.popular(genre, 20) }
+            if (list.isNotEmpty()) discover = discover + (genre to list)
+            discoverLoading = false
+        }
+    }
+
     /** Loads another shelf of podcasts for the endless home feed. */
     fun loadMoreDiscover() {
         if (discoverMoreLoading) return
@@ -339,15 +359,20 @@ class AppState(context: Context) {
         }
     }
 
+    private var detailJob: kotlinx.coroutines.Job? = null
+
     fun openPodcast(podcast: Podcast, force: Boolean = false) {
+        detailJob?.cancel()
         detailPodcast = podcast
         detailEpisodes = emptyList()
         detailLoading = true
         if (force) feedCache.remove(podcast.feedUrl)
-        scope.launch {
+        detailJob = scope.launch {
             val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl, force) }
-            detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
-            detailLoading = false
+            if (detailPodcast?.feedUrl == podcast.feedUrl) {
+                detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
+                detailLoading = false
+            }
         }
     }
 
@@ -376,16 +401,19 @@ class AppState(context: Context) {
         }
     }
 
+    private var transcriptJob: kotlinx.coroutines.Job? = null
+
     fun loadTranscript(episode: Episode, force: Boolean = false) {
         if (!force && transcriptEpisode?.id == episode.id && transcriptCues.isNotEmpty()) return
         if (!force && transcriptEpisode?.id == episode.id && transcriptLoading) return
+        transcriptJob?.cancel()
         transcriptEpisode = episode
         transcriptCues = emptyList()
         transcriptParagraphs = emptyList()
         transcriptMessage = null
         transcriptLoading = true
 
-        scope.launch {
+        transcriptJob = scope.launch {
             val cached = transcriptCache[episode.id]
             val cues = if (cached != null) {
                 cached
@@ -407,15 +435,18 @@ class AppState(context: Context) {
                 if (result.isNotEmpty()) transcriptCache[episode.id] = result
                 result
             }
-            transcriptCues = cues
-            transcriptParagraphs = Transcripts.paragraphs(cues)
-            transcriptMessage = when {
-                cues.isNotEmpty() -> null
-                episode.transcripts.isEmpty() ->
-                    "Caption generation failed for this episode. Check your Worker endpoint or Groq key in Settings and try again."
-                else -> "The transcript link in this feed did not return any captions."
+            if (transcriptEpisode?.id == episode.id) {
+                transcriptCues = cues
+                transcriptParagraphs = Transcripts.paragraphs(cues)
+                transcriptMessage = when {
+                    cues.isNotEmpty() -> null
+                    episode.transcripts.isEmpty() ->
+                        "Caption generation failed for this episode. Check your Worker endpoint or Groq key in Settings and try again."
+                    else -> "The transcript link in this feed did not return any captions."
+                }
+                transcriptStatus = null
+                transcriptLoading = false
             }
-            transcriptLoading = false
         }
     }
 
@@ -426,6 +457,17 @@ class AppState(context: Context) {
         store.saveLastEpisode(episode)
         store.recordHistory(episode)
         history = store.history()
+    }
+
+    /** Jumps to a saved moment without accidentally toggling the current episode off. */
+    fun playAt(episode: Episode, ms: Long) {
+        if (PlayerHub.ui.value.episode?.id == episode.id) {
+            PlayerHub.seekTo(ms)
+            if (!PlayerHub.ui.value.isPlaying) PlayerHub.toggle()
+        } else {
+            play(episode)
+            PlayerHub.seekTo(ms)
+        }
     }
 
     fun download(episode: Episode) {
@@ -518,6 +560,24 @@ class AppState(context: Context) {
     // ------------------------------------------------------------- memories
 
     var searchTarget: Episode? by mutableStateOf(null)
+
+    /** Wipes preferences, downloaded audio and in-memory state, returning to onboarding. */
+    fun clearAllData() {
+        com.dwip.podbox.data.Downloads.directory(appContext).listFiles()?.forEach { it.delete() }
+        store.clearAll()
+        PlayerHub.stop()
+        subscriptions = emptyList()
+        latestEpisodes = emptyList()
+        queue = emptyList()
+        favourites = emptySet()
+        downloads = emptyList()
+        played = emptySet()
+        history = emptyList()
+        interests = emptyList()
+        profileImagePath = null
+        stopAtEpisodeEnd = false
+        onboarded = false
+    }
 
     /** Called when opening the player straight from a transcript search hit. */
     fun rememberTranscriptEpisode(episode: Episode) {

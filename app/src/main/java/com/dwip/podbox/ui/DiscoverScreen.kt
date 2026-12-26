@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,14 @@ fun DiscoverScreen(
     app: AppState,
     onOpenPodcast: (Podcast) -> Unit,
 ) {
-    var genre by remember { mutableStateOf("Technology") }
+    var genre by remember {
+        mutableStateOf(app.discover.keys.firstOrNull() ?: app.interests.firstOrNull() ?: "Technology")
+    }
+    LaunchedEffect(app.discover.keys) {
+        if (app.discover.isNotEmpty() && app.discover[genre] == null) {
+            genre = app.discover.keys.first()
+        }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
@@ -80,7 +88,14 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(com.dwip.podbox.data.Itunes.genres) { g ->
-                    Chip(label = g, selected = g == genre, onClick = { genre = g })
+                    Chip(
+                        label = g,
+                        selected = g == genre,
+                        onClick = {
+                            genre = g
+                            app.loadGenre(g)
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -124,7 +139,7 @@ fun DiscoverScreen(
                     Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
-                            .bouncyClickable(onClick = { app.loadDiscover(force = true) }, pressedScale = 0.94f)
+                            .bouncyClickable(onClick = { app.loadGenre(genre, force = true) }, pressedScale = 0.94f)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Palette.primary)
                             .padding(horizontal = 18.dp, vertical = 10.dp)

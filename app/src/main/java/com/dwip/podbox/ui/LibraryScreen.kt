@@ -261,8 +261,7 @@ fun LibraryScreen(
                         .fillMaxWidth()
                         .bouncyClickable(
                             onClick = {
-                                app.play(ep)
-                                PlayerHub.seekTo(ms)
+                                app.playAt(ep, ms)
                                 onOpenPlayer()
                             },
                             pressedScale = 0.985f,
@@ -319,7 +318,7 @@ fun LibraryScreen(
             }
         }
 
-        if (app.subscriptions.isEmpty() && app.queue.isEmpty() && bookmarks.isEmpty() && app.history.isEmpty()) {
+        if (app.subscriptions.isEmpty() && app.queue.isEmpty() && app.downloads.isEmpty() && bookmarks.isEmpty() && app.history.isEmpty()) {
             item {
                 EmptyStateCard(
                     title = "Your library is empty",

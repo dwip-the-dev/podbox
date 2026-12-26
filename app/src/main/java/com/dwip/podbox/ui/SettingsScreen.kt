@@ -52,6 +52,7 @@ fun SettingsScreen(
     var keySaved by remember { mutableStateOf(false) }
     var groqKey by remember { mutableStateOf(app.store.transcribeKey ?: "") }
     var skipSilence by remember { mutableStateOf(app.store.skipSilence) }
+    var confirmClear by remember { mutableStateOf(false) }
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) app.updateProfileImage(uri) }
@@ -339,12 +340,7 @@ fun SettingsScreen(
                     text = "Clear app data",
                     style = MaterialTheme.typography.titleMedium,
                     color = Palette.danger,
-                    modifier = Modifier.clickable {
-                        app.store.clearAll()
-                        nameSaved = false
-                        endpointSaved = false
-                        keySaved = false
-                    },
+                    modifier = Modifier.clickable { confirmClear = true },
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -376,6 +372,31 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (confirmClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = Palette.card,
+            title = { Text("Clear all app data?", color = Palette.text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "This removes all subscriptions, downloads, bookmarks, history, your profile and keys from this device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.textDim,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { app.clearAllData() }) {
+                    Text("Clear everything", color = Palette.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmClear = false }) {
+                    Text("Cancel", color = Palette.text)
+                }
+            },
+        )
     }
 }
 

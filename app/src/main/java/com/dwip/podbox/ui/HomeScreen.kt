@@ -94,7 +94,7 @@ fun HomeScreen(
 
     PullToRefreshBox(
         isRefreshing = app.feedLoading,
-        onRefresh = { app.refreshSubscriptions() },
+        onRefresh = { app.refreshSubscriptions(force = true) },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
