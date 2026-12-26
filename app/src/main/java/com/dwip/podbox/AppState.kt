@@ -57,7 +57,7 @@ class AppState(context: Context) {
     var captionsEnabled by mutableStateOf(store.captionsEnabled)
         private set
 
-    fun setCaptionsEnabled(enabled: Boolean) {
+    fun applyCaptionsEnabled(enabled: Boolean) {
         store.captionsEnabled = enabled
         captionsEnabled = enabled
         settingsRevision++

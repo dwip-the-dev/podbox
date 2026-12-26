@@ -293,7 +293,7 @@ fun PlayerScreen(
                 episode = episode,
                 onClose = onClose,
                 captionsOn = app.captionsEnabled,
-                onToggleCC = { app.setCaptionsEnabled(!app.captionsEnabled) },
+                onToggleCC = { app.applyCaptionsEnabled(!app.captionsEnabled) },
                 onMenu = { menuOpen = true },
             )
 

@@ -184,7 +184,7 @@ fun SettingsScreen(
                         checked = captions,
                         onCheckedChange = {
                             captions = it
-                            app.setCaptionsEnabled(it)
+                            app.applyCaptionsEnabled(it)
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Palette.onPrimary,
