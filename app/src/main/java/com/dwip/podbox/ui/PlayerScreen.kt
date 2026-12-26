@@ -1035,7 +1035,6 @@ private fun SheetTabButton(
     }
 }
 
-@Composable
 /**
  * Scrolls the transcript so the line being spoken sits in the middle of the viewport.
  */
