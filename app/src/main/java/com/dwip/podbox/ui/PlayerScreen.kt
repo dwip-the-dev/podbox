@@ -9,7 +9,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -32,12 +31,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -114,7 +110,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -151,7 +146,6 @@ private enum class SheetTab { TRANSCRIPT, QUEUE, NOTES }
 
 // BitChord motion tokens
 private const val SLIDE_STIFFNESS = 195f
-private val sheetSpring = spring<Float>(dampingRatio = 1f, stiffness = SLIDE_STIFFNESS)
 private val sheetHeightSpring = spring<Dp>(dampingRatio = 1f, stiffness = SLIDE_STIFFNESS)
 private val sheetSlide = spring<IntOffset>(dampingRatio = 1f, stiffness = SLIDE_STIFFNESS)
 private val pausedSpring = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)
@@ -171,7 +165,6 @@ fun PlayerScreen(
     val ui by PlayerHub.ui.collectAsState()
     val episode = ui.episode
     val context = LocalContext.current
-    val playerScope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf<SheetTab?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var audioOpen by remember { mutableStateOf(false) }
@@ -203,12 +196,6 @@ fun PlayerScreen(
         label = "glow",
     )
 
-    val collapseOffset = remember { Animatable(0f) }
-    val closeThreshold = with(LocalDensity.current) { 110.dp.toPx() }
-    val dismissDrag = rememberDraggableState { delta ->
-        playerScope.launch { collapseOffset.snapTo((collapseOffset.value + delta).coerceAtLeast(0f)) }
-    }
-
     LaunchedEffect(episode?.id, app.settingsRevision) {
         if (episode != null && (app.transcriptEpisode?.id != episode.id || app.transcriptCues.isEmpty())) {
             app.loadTranscript(episode)
@@ -234,35 +221,9 @@ fun PlayerScreen(
         app.bookmarksFor(episode?.id ?: "").size
     }
 
-    // The whole player sheet moves as one surface — backdrop included — so dragging down
-    // never leaves a detached blurred background behind.
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val progress = (collapseOffset.value / (closeThreshold * 4f)).coerceIn(0f, 1f)
-                translationY = collapseOffset.value
-                scaleX = 1f - progress * 0.05f
-                scaleY = 1f - progress * 0.05f
-                transformOrigin = TransformOrigin(0.5f, 0f)
-                alpha = 1f - progress * 0.35f
-            }
-            .draggable(
-                orientation = Orientation.Vertical,
-                state = dismissDrag,
-                onDragStopped = { velocity ->
-                    if (collapseOffset.value > closeThreshold || velocity > 900f) {
-                        playerScope.launch {
-                            collapseOffset.animateTo(closeThreshold * 7f, sheetSpring)
-                            onClose()
-                            collapseOffset.snapTo(0f)
-                        }
-                    } else {
-                        playerScope.launch { collapseOffset.animateTo(0f, sheetSpring) }
-                    }
-                },
-            ),
-    ) {
+    // Full-screen player surface. No downward sheet-drag: the down chevron / Back closes it,
+    // so there is never a black underlay revealed by dragging.
+    Box(Modifier.fillMaxSize()) {
         // Rich artwork-derived mesh + blurred cover backdrop (full-bleed under status bar).
         Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
             Box(
@@ -350,12 +311,32 @@ fun PlayerScreen(
                 onSleep = { showSleepDialog = true },
             )
 
-            PlayerBottomSheet(
+            if (activeTab != SheetTab.TRANSCRIPT) {
+                PlayerBottomSheet(
+                    app = app,
+                    ui = ui,
+                    episode = episode,
+                    activeTab = activeTab,
+                    onTab = { activeTab = it },
+                )
+            }
+        }
+
+        // Transcript is a true full-screen surface (swipe up / CC button), with only
+        // upward entry — no downward drag that could expose a black underlay.
+        AnimatedVisibility(
+            visible = activeTab == SheetTab.TRANSCRIPT && episode != null,
+            enter = slideInVertically(sheetSlide) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            FullScreenTranscript(
                 app = app,
                 ui = ui,
-                episode = episode,
-                activeCueIndex = activeCueIndex,
-                activeTab = activeTab,
+                episode = episode ?: return@AnimatedVisibility,
+                activeCue = activeCue,
+                tint = lerp(deep, Color.Black, 0.28f),
+                onClose = { activeTab = null },
                 onTab = { activeTab = it },
                 onAudioOutput = { audioOpen = true },
             )
@@ -868,27 +849,10 @@ private fun PlayerBottomSheet(
     app: AppState,
     ui: PlayerUi,
     episode: Episode,
-    activeCueIndex: Int,
     activeTab: SheetTab?,
     onTab: (SheetTab?) -> Unit,
-    onAudioOutput: () -> Unit,
 ) {
     val expanded = activeTab != null
-    val listState = rememberLazyListState()
-    val paragraphs = app.transcriptParagraphs
-    val activeParagraph = remember(paragraphs, activeCueIndex) {
-        val cue = app.transcriptCues.getOrNull(activeCueIndex)
-        paragraphs.indexOfFirst { p -> cue != null && p.cues.any { it == cue } }
-    }
-    var searchQuery by remember { mutableStateOf("") }
-    LaunchedEffect(activeParagraph, expanded, searchQuery) {
-        if (expanded && activeTab == SheetTab.TRANSCRIPT && activeParagraph >= 0 && searchQuery.isBlank()) {
-            runCatching {
-                listState.animateScrollToItem((activeParagraph - 1).coerceAtLeast(0), scrollOffset = -80)
-            }
-        }
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -902,13 +866,11 @@ private fun PlayerBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(sheetHeight)
+                // Only swipe up expands; swipe down never drags the player into a black underlay.
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { change, dragAmount ->
                         if (dragAmount < -18f && !expanded) {
                             onTab(SheetTab.TRANSCRIPT)
-                            change.consume()
-                        } else if (dragAmount > 18f && expanded) {
-                            onTab(null)
                             change.consume()
                         }
                     }
@@ -927,9 +889,7 @@ private fun PlayerBottomSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                SheetTabButton(Icons.Rounded.ClosedCaption, "Transcript", activeTab == SheetTab.TRANSCRIPT) {
-                    onTab(if (activeTab == SheetTab.TRANSCRIPT) null else SheetTab.TRANSCRIPT)
-                }
+                SheetTabButton(Icons.Rounded.ClosedCaption, "Transcript", false) { onTab(SheetTab.TRANSCRIPT) }
                 SheetTabButton(Icons.Rounded.QueueMusic, "Queue", activeTab == SheetTab.QUEUE) {
                     onTab(if (activeTab == SheetTab.QUEUE) null else SheetTab.QUEUE)
                 }
@@ -941,22 +901,82 @@ private fun PlayerBottomSheet(
             if (expanded) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when (activeTab) {
-                        SheetTab.TRANSCRIPT -> TranscriptSheet(
-                            app = app,
-                            episode = episode,
-                            listState = listState,
-                            activeParagraph = activeParagraph,
-                            searchQuery = searchQuery,
-                            onSearchQuery = { searchQuery = it },
-                            onAudioOutput = onAudioOutput,
-                        )
                         SheetTab.QUEUE -> QueueSheet(app = app, ui = ui, episode = episode)
                         SheetTab.NOTES -> NotesSheet(app = app, episode = episode)
-                        null -> Unit
+                        else -> Unit
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FullScreenTranscript(
+    app: AppState,
+    ui: PlayerUi,
+    episode: Episode,
+    activeCue: Cue?,
+    tint: Color,
+    onClose: () -> Unit,
+    onTab: (SheetTab?) -> Unit,
+    onAudioOutput: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val paragraphs = app.transcriptParagraphs
+    val activeParagraph = remember(paragraphs, ui.positionMs) {
+        val byTime = paragraphs.indexOfLast { it.startMs <= ui.positionMs }
+        if (byTime >= 0) byTime else -1
+    }
+    var searchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(activeParagraph, searchQuery) {
+        if (activeParagraph >= 0 && searchQuery.isBlank()) {
+            runCatching {
+                listState.animateScrollToItem((activeParagraph - 2).coerceAtLeast(0), scrollOffset = -60)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .background(tint.copy(alpha = 0.98f)),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TopIcon(Icons.Rounded.KeyboardArrowDown, "Back to player", onClose)
+            Text(
+                "TRANSCRIPT",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
+                color = Color.White.copy(alpha = 0.82f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(44.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            SheetTabButton(Icons.Rounded.ClosedCaption, "Transcript", true) { }
+            SheetTabButton(Icons.Rounded.QueueMusic, "Queue", false) { onTab(SheetTab.QUEUE) }
+            SheetTabButton(Icons.Rounded.Description, "Show notes", false) { onTab(SheetTab.NOTES) }
+        }
+        Spacer(Modifier.height(6.dp))
+        TranscriptSheet(
+            app = app,
+            episode = episode,
+            listState = listState,
+            activeParagraph = activeParagraph,
+            activeCue = activeCue,
+            searchQuery = searchQuery,
+            onSearchQuery = { searchQuery = it },
+            onAudioOutput = onAudioOutput,
+        )
     }
 }
 
@@ -996,6 +1016,7 @@ private fun TranscriptSheet(
     episode: Episode,
     listState: androidx.compose.foundation.lazy.LazyListState,
     activeParagraph: Int,
+    activeCue: Cue?,
     searchQuery: String,
     onSearchQuery: (String) -> Unit,
     onAudioOutput: () -> Unit,
@@ -1022,9 +1043,11 @@ private fun TranscriptSheet(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillAction("Generate captions") { app.loadTranscript(episode, force = true) }
-                    PillAction("Audio output", onAudioOutput)
+                if (app.store.transcribeEndpoint != null || app.store.transcribeKey != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillAction("Generate captions") { app.loadTranscript(episode, force = true) }
+                        PillAction("Audio output", onAudioOutput)
+                    }
                 }
             }
         }
@@ -1084,27 +1107,60 @@ private fun TranscriptSheet(
                     }
                     items(matches, key = { it }) { index ->
                         val p = app.transcriptParagraphs[index]
+                        val isActive = index == activeParagraph
                         val distance = abs(index - activeParagraph)
                         val alpha = when {
-                            index == activeParagraph || activeParagraph < 0 -> 1f
-                            distance == 1 -> 0.74f
-                            distance == 2 -> 0.58f
-                            else -> 0.38f
+                            isActive || activeParagraph < 0 -> 1f
+                            distance == 1 -> 0.62f
+                            else -> 0.42f
                         }
-                        Text(
-                            text = p.text,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = if (index == activeParagraph) 24.sp else 21.sp,
-                                fontWeight = if (index == activeParagraph) FontWeight.ExtraBold else FontWeight.Bold,
-                                letterSpacing = (-0.3).sp,
-                            ),
-                            color = Color.White.copy(alpha = alpha),
+                        val spoken = activeCue?.text?.trim().orEmpty()
+                        val start = if (isActive && spoken.isNotBlank()) p.text.indexOf(spoken, ignoreCase = true) else -1
+                        val annotated = androidx.compose.ui.text.buildAnnotatedString {
+                            if (start >= 0) {
+                                append(p.text.substring(0, start))
+                                withStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 26.sp,
+                                    ),
+                                ) {
+                                    append(p.text.substring(start, start + spoken.length))
+                                }
+                                append(p.text.substring(start + spoken.length))
+                            } else {
+                                append(p.text)
+                            }
+                        }
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { PlayerHub.seekTo(p.startMs) }
                                 .padding(vertical = 7.dp),
-                        )
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            if (isActive) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 6.dp, end = 10.dp)
+                                        .size(3.dp, 22.dp)
+                                        .clip(CircleShape)
+                                        .background(Palette.primary),
+                                )
+                            }
+                            Text(
+                                text = annotated,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = if (isActive) 24.sp else 21.sp,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    letterSpacing = (-0.3).sp,
+                                ),
+                                color = Color.White.copy(alpha = alpha),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
