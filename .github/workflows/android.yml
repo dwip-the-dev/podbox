@@ -24,6 +24,19 @@ jobs:
         with:
           gradle-version: '8.14.9'
 
+      - name: Ensure stable signing key
+        run: |
+          if [ ! -f app/podbox-signing.jks ]; then
+            keytool -genkeypair -keystore app/podbox-signing.jks -alias podbox \
+              -storepass podbox1234 -keypass podbox1234 -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=PodBox, OU=PodBox, O=PodBox, C=IN"
+            git config user.name "PodBox CI"
+            git config user.email "40000000+github-actions[bot]@users.noreply.github.com"
+            git add app/podbox-signing.jks
+            git commit -m "Add stable PodBox signing key" || true
+            git push origin HEAD:${{ github.ref_name }} || echo "keystore push skipped"
+          fi
+
       - name: Install Android NDK and CMake
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"

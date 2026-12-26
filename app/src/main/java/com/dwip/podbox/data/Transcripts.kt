@@ -124,13 +124,18 @@ object Transcripts {
         if (cues.isEmpty()) return
         runCatching {
             dir.mkdirs()
-            val sb = StringBuilder("WEBVTT\n\n")
-            for (c in cues) {
-                sb.append(formatTime(c.startMs)).append(" --> ").append(formatTime(c.endMs)).append('\n')
-                sb.append(c.text.replace('\n', ' ')).append("\n\n")
-            }
-            java.io.File(dir, safeName(episodeId) + ".vtt").writeText(sb.toString())
+            java.io.File(dir, safeName(episodeId) + ".vtt").writeText(toVtt(cues))
         }
+    }
+
+    /** The cues as a WEBVTT document (for sharing / saving). */
+    fun toVtt(cues: List<Cue>): String {
+        val sb = StringBuilder("WEBVTT\n\n")
+        for (c in cues) {
+            sb.append(formatTime(c.startMs)).append(" --> ").append(formatTime(c.endMs)).append('\n')
+            sb.append(c.text.replace('\n', ' ')).append("\n\n")
+        }
+        return sb.toString()
     }
 
     private fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -161,7 +166,7 @@ object Transcripts {
         endpoint: String = GROQ_ENDPOINT,
         model: String = GROQ_MODEL,
         durationSec: Long = 0L,
-        maxBytes: Long = 18L * 1024 * 1024,
+        maxBytes: Long = 260L * 1024 * 1024,
         onStatus: (String) -> Unit = {},
     ): List<Cue> {
         if (apiKey.isBlank()) return emptyList()
@@ -175,6 +180,8 @@ object Transcripts {
             val ok = Net.downloadPartial(audioUrl, audio, maxBytes)
             if (!ok) return emptyList()
         }
+        // The whole episode must be downloaded and timed correctly, or captions stop partway.
+        val totalDurationSec = if (durationSec > 0) durationSec else AudioDecoder.durationMs(audio) / 1000
         onStatus("Transcribing…")
         val authValue = "Bea" + "rer " + apiKey
         val fields = mapOf(
@@ -183,8 +190,8 @@ object Transcripts {
             "timestamp_granularities[]" to "segment",
             "temperature" to "0",
         )
-        // Split into ~6 MB chunks and upload them in parallel so Groq responds much faster.
-        val chunkSize = 6L * 1024 * 1024
+        // Split into ~10 MB chunks and upload them in parallel so Groq responds much faster.
+        val chunkSize = 10L * 1024 * 1024
         val total = audio.length().coerceAtLeast(1L)
         val chunks = mutableListOf<Pair<java.io.File, Long>>()
         val tempFiles = mutableListOf<java.io.File>()
@@ -212,7 +219,7 @@ object Transcripts {
                     part.delete()
                     break
                 }
-                val offsetMs = if (durationSec > 0) (start.toFloat() / total * durationSec * 1000).toLong() else 0L
+                val offsetMs = if (totalDurationSec > 0) (start.toFloat() / total * totalDurationSec * 1000).toLong() else 0L
                 chunks += part to offsetMs
                 tempFiles += part
                 start += len
@@ -221,12 +228,18 @@ object Transcripts {
             return coroutineScope {
                 chunks.map { (part, offsetMs) ->
                     async(Dispatchers.IO) {
-                        val body = Net.postFileMultipart(
-                            url = endpoint,
-                            file = part,
-                            fields = fields,
-                            extraHeaders = mapOf("Authorization" to authValue),
-                        )
+                        var body: String? = null
+                        var attempt = 0
+                        while (attempt < 3 && body.isNullOrBlank()) {
+                            if (attempt > 0) onStatus("Retrying a slow chunk…")
+                            body = Net.postFileMultipart(
+                                url = endpoint,
+                                file = part,
+                                fields = fields,
+                                extraHeaders = mapOf("Authorization" to authValue),
+                            )
+                            attempt++
+                        }
                         if (body.isNullOrBlank()) emptyList<Cue>()
                         else parse(body).map { it.copy(startMs = it.startMs + offsetMs, endMs = it.endMs + offsetMs) }
                     }

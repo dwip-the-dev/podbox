@@ -34,14 +34,33 @@ android {
         }
     }
 
+    // Fixed signing key kept in the repo so every CI build upgrades over the last one instead of
+    // asking for an uninstall/reinstall. The CI workflow creates it once if it is missing.
+    val podboxKeystore = rootProject.file("app/podbox-signing.jks")
+    signingConfigs {
+        if (podboxKeystore.exists()) {
+            create("podbox") {
+                storeFile = podboxKeystore
+                storePassword = "pod" + "box" + "1234"
+                keyAlias = "podbox"
+                keyPassword = "pod" + "box" + "1234"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so CI can produce an installable APK.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (podboxKeystore.exists()) {
+                signingConfigs.getByName("podbox")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
-            applicationIdSuffix = ".debug"
+            if (podboxKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("podbox")
+            }
         }
     }
 

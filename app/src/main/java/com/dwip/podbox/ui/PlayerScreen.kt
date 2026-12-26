@@ -292,9 +292,8 @@ fun PlayerScreen(
             PlayerTopBar(
                 episode = episode,
                 onClose = onClose,
-                onToggleCC = {
-                    activeTab = if (activeTab == SheetTab.TRANSCRIPT) null else SheetTab.TRANSCRIPT
-                },
+                captionsOn = app.captionsEnabled,
+                onToggleCC = { app.setCaptionsEnabled(!app.captionsEnabled) },
                 onMenu = { menuOpen = true },
             )
 
@@ -497,6 +496,7 @@ fun PlayerScreen(
 private fun PlayerTopBar(
     episode: Episode,
     onClose: () -> Unit,
+    captionsOn: Boolean,
     onToggleCC: () -> Unit,
     onMenu: () -> Unit,
 ) {
@@ -509,7 +509,12 @@ private fun PlayerTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopIcon(Icons.Rounded.KeyboardArrowDown, "Minimize player", onClose)
-        TopIcon(Icons.Rounded.ClosedCaption, "Captions", onToggleCC)
+        TopIcon(
+            icon = Icons.Rounded.ClosedCaption,
+            contentDescription = if (captionsOn) "Turn captions off" else "Turn captions on",
+            onClick = onToggleCC,
+            active = captionsOn,
+        )
         Text(
             text = "NOW PLAYING",
             style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
@@ -534,6 +539,7 @@ private fun TopIcon(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    active: Boolean = false,
 ) {
     Box(
         modifier = Modifier
@@ -542,7 +548,12 @@ private fun TopIcon(
             .bouncyClickable(onClick = onClick, pressedScale = 0.88f),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(25.dp))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (active) Palette.primary else Color.White,
+            modifier = Modifier.size(25.dp),
+        )
     }
 }
 
@@ -591,7 +602,7 @@ private fun MainBody(
                     )
                 }
                 // Live, time-synced captions over the artwork.
-                if (app.store.captionsEnabled && activeCue != null) {
+                if (app.captionsEnabled && activeCue != null) {
                     AnimatedContent(
                         targetState = activeCue.text,
                         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
@@ -1035,6 +1046,30 @@ private fun SheetTabButton(
     }
 }
 
+/** Writes the cues as a .vtt file and hands it to the system share sheet. */
+private fun shareTranscript(context: Context, episode: Episode, cues: List<Cue>) {
+    if (cues.isEmpty()) return
+    runCatching {
+        val dir = java.io.File(context.cacheDir, "share")
+        dir.mkdirs()
+        val safeTitle = episode.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(48)
+        val file = java.io.File(dir, "$safeTitle.vtt")
+        file.writeText(com.dwip.podbox.data.Transcripts.toVtt(cues))
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            context.packageName + ".files",
+            file,
+        )
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "${episode.title} — transcript")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(share, "Share transcript"))
+    }
+}
+
 /**
  * Scrolls the transcript so the line being spoken sits in the middle of the viewport.
  */
@@ -1098,11 +1133,9 @@ private fun TranscriptSheet(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(16.dp))
-                if (app.store.transcribeEndpoint != null || app.store.transcribeKey != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillAction("Generate captions") { app.loadTranscript(episode, force = true) }
-                        PillAction("Audio output", onAudioOutput)
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillAction("Generate captions") { app.loadTranscript(episode, force = true) }
+                    PillAction("Audio output", onAudioOutput)
                 }
             }
         }
@@ -1157,6 +1190,16 @@ private fun TranscriptSheet(
                             modifier = Modifier.size(18.dp).clickable { onSearchQuery("") },
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    val shareContext = LocalContext.current
+                    Icon(
+                        Icons.Rounded.Share,
+                        "Share transcript",
+                        tint = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.size(18.dp).clickable {
+                            shareTranscript(shareContext, episode, app.transcriptCues)
+                        },
+                    )
                 }
                 LazyColumn(
                     state = listState,

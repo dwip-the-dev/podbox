@@ -5,8 +5,10 @@ import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.dwip.podbox.R
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
@@ -67,9 +69,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // The media notification uses PodBox's own mark instead of Media3's generic icon.
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build()
+        notificationProvider.setSmallIcon(R.drawable.ic_stat_podbox)
+
         mediaSession = MediaSession.Builder(this, player)
             .setId("podbox")
             .setCallback(callback)
+            .setMediaNotificationProvider(notificationProvider)
             .build()
     }
 

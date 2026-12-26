@@ -45,7 +45,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     var endpoint by remember { mutableStateOf(app.store.transcribeEndpoint ?: "") }
-    var captions by remember { mutableStateOf(app.store.captionsEnabled) }
+    var captions by remember { mutableStateOf(app.captionsEnabled) }
     var name by remember { mutableStateOf(app.userName) }
     var nameSaved by remember { mutableStateOf(false) }
     var endpointSaved by remember { mutableStateOf(false) }
@@ -56,6 +56,34 @@ fun SettingsScreen(
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) app.updateProfileImage(uri) }
+
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    val exportBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                settingsContext.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(app.store.exportAll().toByteArray())
+                } != null
+            }.getOrDefault(false)
+            backupStatus = if (ok) "Backup saved" else "Could not write the backup"
+        }
+    }
+    val importBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                settingsContext.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val ok = text != null && app.store.importAll(text)
+            if (ok) app.reloadFromStore()
+            backupStatus = if (ok) "Backup restored" else "That file is not a PodBox backup"
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -156,7 +184,7 @@ fun SettingsScreen(
                         checked = captions,
                         onCheckedChange = {
                             captions = it
-                            app.store.captionsEnabled = it
+                            app.setCaptionsEnabled(it)
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Palette.onPrimary,
@@ -371,6 +399,31 @@ fun SettingsScreen(
                             uncheckedTrackColor = Palette.muted,
                         ),
                     )
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "Backup & restore") {
+                Text(
+                    text = "Save your shows, progress, queue, bookmarks and settings to a file on this phone — useful before reinstalling. Restoring replaces the current data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textDim,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton(text = "Export backup") {
+                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                            .format(java.util.Date())
+                        exportBackup.launch("podbox-backup-$stamp.json")
+                    }
+                    PillButton(text = "Restore backup") {
+                        importBackup.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
+                }
+                backupStatus?.let { status ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = Palette.primary)
                 }
             }
         }

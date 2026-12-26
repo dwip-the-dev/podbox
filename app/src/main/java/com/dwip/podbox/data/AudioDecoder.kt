@@ -18,6 +18,26 @@ object AudioDecoder {
 
     const val TARGET_RATE = 16_000
 
+    /** Duration of a local audio file in milliseconds, or 0 when it cannot be read. */
+    fun durationMs(file: File): Long {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    return runCatching { f.getLong(MediaFormat.KEY_DURATION) / 1000 }.getOrDefault(0L)
+                }
+            }
+            0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
     /**
      * Decodes [source] and hands [onBlock] one block of mono 16 kHz float samples at a time.
      * [onProgress] reports 0..1 of the file's duration; [isCancelled] stops early.

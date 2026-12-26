@@ -323,6 +323,49 @@ class Store(context: Context) {
         prefs.edit().clear().apply()
     }
 
+    // -------------------------------------------------------------- local backup
+
+    /** Everything the app remembers (shows, progress, queue, settings…) as one JSON document. */
+    fun exportAll(): String {
+        val data = JSONObject()
+        for ((key, value) in prefs.all) {
+            when (value) {
+                is Boolean -> data.put(key, value)
+                is Int -> data.put(key, value)
+                is Long -> data.put(key, value)
+                is Float -> data.put(key, value.toDouble())
+                is String -> data.put(key, value)
+            }
+        }
+        return JSONObject()
+            .put("app", "podbox")
+            .put("version", 1)
+            .put("savedAt", System.currentTimeMillis())
+            .put("data", data)
+            .toString(2)
+    }
+
+    /** Restores a document produced by [exportAll]. Returns true when it parsed. */
+    fun importAll(json: String): Boolean = runCatching {
+        val root = JSONObject(json)
+        val data = root.optJSONObject("data") ?: root
+        val editor = prefs.edit()
+        editor.clear()
+        for (key in data.keys()) {
+            when (val v = data.get(key)) {
+                is Boolean -> editor.putBoolean(key, v)
+                is Int -> editor.putInt(key, v)
+                is Long -> editor.putLong(key, v)
+                is Double -> {
+                    val asLong = v.toLong()
+                    if (asLong.toDouble() == v) editor.putLong(key, asLong) else editor.putFloat(key, v.toFloat())
+                }
+                is String -> editor.putString(key, v)
+            }
+        }
+        editor.commit()
+    }.getOrDefault(false)
+
     companion object {
         private const val KEY_PLAYED = "played"
         private const val KEY_SUBS = "subscriptions"

@@ -53,6 +53,32 @@ class AppState(context: Context) {
     var history by mutableStateOf(store.history())
         private set
 
+    /** Live captions over the artwork — toggled by the CC button in the player top bar. */
+    var captionsEnabled by mutableStateOf(store.captionsEnabled)
+        private set
+
+    fun setCaptionsEnabled(enabled: Boolean) {
+        store.captionsEnabled = enabled
+        captionsEnabled = enabled
+        settingsRevision++
+    }
+
+    /** Re-reads everything from storage after a backup restore. */
+    fun reloadFromStore() {
+        userName = store.userName ?: "Listener"
+        onboarded = store.onboarded
+        interests = store.interests
+        profileImagePath = store.profileImagePath
+        history = store.history()
+        subscriptions = store.subscriptions()
+        queue = store.queue()
+        favourites = store.favourites()
+        downloads = store.downloads()
+        played = store.played()
+        captionsEnabled = store.captionsEnabled
+        settingsRevision++
+    }
+
     /** Sleep timer that pauses when the current episode finishes. */
     var stopAtEpisodeEnd by mutableStateOf(false)
         private set
