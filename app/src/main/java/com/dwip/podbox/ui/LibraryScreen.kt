@@ -83,7 +83,9 @@ fun LibraryScreen(
                         color = Palette.text,
                         modifier = Modifier.weight(1f),
                     )
-                    GradientAvatar(
+                    ProfileAvatar(
+                        letter = app.userName,
+                        photoPath = app.profileImagePath,
                         letter = app.userName,
                         modifier = Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)

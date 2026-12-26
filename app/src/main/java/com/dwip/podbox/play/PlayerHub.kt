@@ -33,6 +33,7 @@ data class PlayerUi(
     val speed: Float = 1f,
     val sleepEndsAtMs: Long = 0L,
     val error: String? = null,
+    val audioInfo: String = "",
 )
 
 /**
@@ -124,12 +125,24 @@ object PlayerHub {
         val duration = c.duration.takeIf { it > 0 && it != androidx.media3.common.C.TIME_UNSET }
             ?: current.episode?.durationSec?.times(1000)
             ?: 0L
+        val format = c.currentTracks.groups
+            .firstOrNull { it.isSelected && it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+            ?.let { it.getTrackFormat(0) }
+        val audioInfo = buildString {
+            format?.sampleRate?.takeIf { it > 0 }?.let { append("${it / 1000} kHz · ") }
+            format?.channelCount?.takeIf { it > 0 }?.let { ch ->
+                append(if (ch >= 2) "Stereo · " else "Mono · ")
+            }
+            format?.bitrate?.takeIf { it > 0 }?.let { append("${it / 1000} kbps · ") }
+            (format?.mimeType ?: format?.codecs)?.substringAfter('/')?.uppercase()?.let { append(it) }
+        }.trimEnd(' ', '·').ifEmpty { "Audio output" }
         val next = current.copy(
             isPlaying = c.isPlaying,
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             positionMs = c.currentPosition.coerceAtLeast(0L),
             durationMs = duration,
             error = if (c.playerError != null) current.error else null,
+            audioInfo = audioInfo,
         )
         if (next != current) _ui.value = next
     }

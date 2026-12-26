@@ -312,6 +312,35 @@ fun GradientAvatar(
     }
 }
 
+/** Local photo avatar with graceful fallback to the initial gradient. */
+@Composable
+fun ProfileAvatar(
+    letter: String,
+    photoPath: String?,
+    size: Int = 40,
+    modifier: Modifier = Modifier,
+) {
+    val shape = CircleShape
+    if (!photoPath.isNullOrBlank()) {
+        Box(
+            modifier = modifier
+                .size(size.dp)
+                .clip(shape)
+                .background(Palette.cardHigh)
+                .border(1.5.dp, Color.White.copy(alpha = 0.28f), shape),
+        ) {
+            AsyncImage(
+                model = photoPath,
+                contentDescription = "Profile photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    } else {
+        GradientAvatar(letter = letter, size = size, modifier = modifier)
+    }
+}
+
 @Composable
 fun PlayCircleButton(
     isPlaying: Boolean,
@@ -503,6 +532,12 @@ fun EpisodeRow(
                                 modifier = Modifier.size(18.dp),
                                 color = Palette.primary,
                                 strokeWidth = 2.dp,
+                            )
+                            downloadState?.status == DownloadStatus.FAILED -> Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Retry download",
+                                tint = Palette.danger,
+                                modifier = Modifier.size(18.dp),
                             )
                             else -> Icon(
                                 imageVector = if (downloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,

@@ -41,6 +41,34 @@ class AppState(context: Context) {
     var interests by mutableStateOf(store.interests)
         private set
 
+    /** Local profile photo path; bumped revision tells the player to refresh captions after settings changes. */
+    var profileImagePath by mutableStateOf(store.profileImagePath)
+        private set
+
+    var settingsRevision by mutableStateOf(0)
+        private set
+
+    fun updateProfileImage(uri: android.net.Uri) {
+        val target = java.io.File(appContext.filesDir, "profile.jpg")
+        runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            store.profileImagePath = if (target.length() > 0) target.absolutePath else null
+            profileImagePath = store.profileImagePath
+        }
+    }
+
+    fun clearProfileImage() {
+        java.io.File(appContext.filesDir, "profile.jpg").delete()
+        store.profileImagePath = null
+        profileImagePath = null
+    }
+
+    fun notifySettingsChanged() {
+        settingsRevision++
+    }
+
     fun updateName(name: String) {
         store.userName = name
         userName = name
@@ -307,8 +335,9 @@ class AppState(context: Context) {
         }
     }
 
-    fun loadTranscript(episode: Episode) {
-        if (transcriptEpisode?.id == episode.id && transcriptCues.isNotEmpty()) return
+    fun loadTranscript(episode: Episode, force: Boolean = false) {
+        if (!force && transcriptEpisode?.id == episode.id && transcriptCues.isNotEmpty()) return
+        if (!force && transcriptEpisode?.id == episode.id && transcriptLoading) return
         transcriptEpisode = episode
         transcriptCues = emptyList()
         transcriptParagraphs = emptyList()
@@ -358,12 +387,13 @@ class AppState(context: Context) {
     }
 
     fun download(episode: Episode) {
-        val existing = downloads.firstOrNull { it.id == episode.id }
-        if (existing == null) {
-            downloads = downloads + episode
-            store.saveDownloads(downloads)
-        }
-        com.dwip.podbox.data.Downloads.start(appContext, episode)
+        com.dwip.podbox.data.Downloads.start(appContext, episode, onDone = {
+            val existing = downloads.firstOrNull { it.id == episode.id }
+            if (existing == null) {
+                downloads = downloads + episode
+                store.saveDownloads(downloads)
+            }
+        })
     }
 
     fun deleteDownload(episode: Episode) {
@@ -372,12 +402,23 @@ class AppState(context: Context) {
         store.saveDownloads(downloads)
     }
 
-    /** One-tap download button: downloads when missing, removes the file when already saved. */
+    /** Downloads when missing/failed, cancels when running, removes only when the file truly exists. */
     fun toggleDownload(episode: Episode) {
         val state = com.dwip.podbox.data.Downloads.states.value[episode.id]
-        val saved = downloads.any { it.id == episode.id } ||
-            com.dwip.podbox.data.Downloads.isDownloaded(appContext, episode.id) ||
-            state?.status == com.dwip.podbox.data.DownloadStatus.DONE
+        when (state?.status) {
+            com.dwip.podbox.data.DownloadStatus.QUEUED,
+            com.dwip.podbox.data.DownloadStatus.RUNNING -> {
+                com.dwip.podbox.data.Downloads.cancel(episode.id)
+                return
+            }
+            com.dwip.podbox.data.DownloadStatus.FAILED -> {
+                download(episode)
+                return
+            }
+            else -> Unit
+        }
+        val saved = com.dwip.podbox.data.Downloads.isDownloaded(appContext, episode.id) ||
+            downloads.any { it.id == episode.id }
         if (saved) deleteDownload(episode) else download(episode)
     }
 

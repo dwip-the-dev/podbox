@@ -52,6 +52,9 @@ fun SettingsScreen(
     var keySaved by remember { mutableStateOf(false) }
     var groqKey by remember { mutableStateOf(app.store.transcribeKey ?: "") }
     var skipSilence by remember { mutableStateOf(app.store.skipSilence) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) app.updateProfileImage(uri) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -69,7 +72,7 @@ fun SettingsScreen(
                         tint = Palette.text,
                     )
                 }
-                GradientAvatar(letter = name, size = 30)
+                ProfileAvatar(letter = name, photoPath = app.profileImagePath, size = 30)
                 Spacer(Modifier.size(10.dp))
                 Text(
                     text = "Profile & Settings",
@@ -81,6 +84,25 @@ fun SettingsScreen(
 
         item {
             SettingsCard(title = "Your profile") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProfileAvatar(letter = name, photoPath = app.profileImagePath, size = 56)
+                    Spacer(Modifier.size(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Profile photo", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                        Text("Stored only on this device", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+                    }
+                    PillButton(text = "Choose") { pickPhoto.launch("image/*") }
+                }
+                if (!app.profileImagePath.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Remove photo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Palette.danger,
+                        modifier = Modifier.clickable { app.clearProfileImage() },
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
                 Text(
                     text = "Name",
                     style = MaterialTheme.typography.labelLarge,
@@ -220,6 +242,7 @@ fun SettingsScreen(
                 PillButton(text = if (endpointSaved) "Saved" else "Save endpoint") {
                     app.store.transcribeEndpoint = endpoint
                     endpointSaved = true
+                    app.notifySettingsChanged()
                 }
 
                 Spacer(Modifier.height(22.dp))
@@ -265,6 +288,7 @@ fun SettingsScreen(
                 PillButton(text = if (keySaved) "Saved" else "Save key") {
                     app.store.transcribeKey = groqKey
                     keySaved = true
+                    app.notifySettingsChanged()
                 }
             }
         }

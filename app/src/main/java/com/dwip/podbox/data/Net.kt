@@ -74,27 +74,132 @@ object Net {
      * Streams a URL into a local file, reporting progress 0..1. Returns the file when complete.
      * Used by the download manager so episodes can be played offline.
      */
+    /**
+     * Streams a URL into a local file with resume-on-interrupt and integrity checks so large
+     * (1+ hour) episodes finish reliably instead of silently truncating.
+     */
     suspend fun downloadToFile(
         url: String,
         target: File,
         onProgress: (Float) -> Unit = {},
     ): Boolean = withContext(Dispatchers.IO) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, target.name + ".part")
+        for (attempt in 0 until 3) {
+            var conn: HttpURLConnection? = null
+            try {
+                var existing = if (attempt == 0) 0L else tmp.length()
+                if (existing < 0) existing = 0L
+                // Resolve redirects first so the Range header can be applied on the final host.
+                var current = url
+                var hops = 0
+                while (hops <= 5) {
+                    conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 30_000
+                        readTimeout = 120_000
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", UA)
+                        setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
+                        if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val location = conn.getHeaderField("Location") ?: return@withContext false
+                        conn.disconnect()
+                        current = URL(URL(current), location).toString()
+                        hops++
+                        continue
+                    }
+                    break
+                }
+                val c = conn ?: return@withContext false
+                if (c.responseCode !in 200..299) return@withContext false
+                val appending = c.responseCode == 206 && existing > 0
+                if (!appending) {
+                    tmp.delete()
+                    existing = 0L
+                }
+                val contentRange = c.getHeaderField("Content-Range")
+                val rangeTotal = contentRange?.substringAfter('/')?.toLongOrNull() ?: -1L
+                val total = if (rangeTotal > 0) rangeTotal
+                else (existing + c.contentLengthLong).takeIf { it > 0 } ?: -1L
+
+                c.inputStream.use { input ->
+                    tmp.outputStream(appending).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = existing
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            if (total > 0) onProgress((written.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                        }
+                        output.flush()
+                    }
+                }
+                if (tmp.length() <= 1024L) return@withContext false
+                if (total > 0 && tmp.length() != total) {
+                    // Truncated stream — keep the partial file for resume on the next attempt.
+                    continue
+                }
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+                onProgress(1f)
+                return@withContext true
+            } catch (_: Throwable) {
+                // Retry with resume from whatever was written.
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        false
+    }
+
+    /** Streams at most [maxBytes] of a URL (using a Range request when supported). */
+    suspend fun downloadPartial(
+        url: String,
+        target: File,
+        maxBytes: Long,
+        onProgress: (Float) -> Unit = {},
+    ): Boolean = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = openFollowing(url, 25_000) ?: return@withContext false
-            conn.readTimeout = 60_000
-            val total = conn.contentLengthLong
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 25_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
+                setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+            }
+            var hops = 0
+            while (conn.responseCode in 300..399 && hops <= 5) {
+                val location = conn.getHeaderField("Location") ?: return@withContext false
+                conn.disconnect()
+                conn = (URL(URL(url), location).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 25_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+                }
+                hops++
+            }
+            if (conn.responseCode !in 200..299) return@withContext false
+            val total = minOf(conn.contentLengthLong.takeIf { it > 0 } ?: maxBytes, maxBytes)
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".part")
             var written = 0L
             conn.inputStream.use { input ->
                 tmp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    while (true) {
+                    while (written < maxBytes) {
                         val read = input.read(buffer)
                         if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        written += read
+                        val take = minOf(read.toLong(), maxBytes - written).toInt()
+                        output.write(buffer, 0, take)
+                        written += take
                         if (total > 0) onProgress((written.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                     }
                 }

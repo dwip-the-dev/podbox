@@ -207,6 +207,8 @@ async function fetchAudio(audioUrl, maxBytes) {
       headers: {
         "user-agent": "PodBox/1.0 (+https://github.com/dwip-the-dev/podbox)",
         "accept": "audio/*, application/octet-stream, */*",
+        // Only transcribe the first maxBytes so 1+ hour episodes still return synced captions.
+        "range": `bytes=0-${maxBytes - 1}`,
       },
     });
   } catch (error) {
@@ -220,15 +222,9 @@ async function fetchAudio(audioUrl, maxBytes) {
     throw new Error(`Could not fetch audio (${response.status})`);
   }
 
-  const contentLength = Number(response.headers.get("content-length") || 0);
-  if (contentLength > maxBytes) {
-    throw new Error(`Audio is too large (${contentLength} bytes, limit ${maxBytes})`);
-  }
-
   if (!response.body) {
     const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > maxBytes) throw new Error(`Audio is too large (limit ${maxBytes})`);
-    return buffer;
+    return buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer;
   }
 
   const reader = response.body.getReader();
@@ -238,11 +234,13 @@ async function fetchAudio(audioUrl, maxBytes) {
     const { done, value } = await reader.read();
     if (done) break;
     if (!value) continue;
-    total += value.byteLength;
-    if (total > maxBytes) {
+    if (total + value.byteLength > maxBytes) {
+      chunks.push(value.subarray(0, maxBytes - total));
+      total = maxBytes;
       try { await reader.cancel(); } catch (_) {}
-      throw new Error(`Audio is too large (limit ${maxBytes})`);
+      break;
     }
+    total += value.byteLength;
     chunks.push(value);
   }
   const merged = new Uint8Array(total);

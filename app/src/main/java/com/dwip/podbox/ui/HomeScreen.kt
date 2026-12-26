@@ -111,8 +111,9 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PodBoxWordmark(modifier = Modifier.weight(1f))
-                    GradientAvatar(
+                    ProfileAvatar(
                         letter = app.userName,
+                        photoPath = app.profileImagePath,
                         size = 40,
                         modifier = Modifier
                             .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)

@@ -118,27 +118,9 @@ object Transcripts {
         val audio = java.io.File(workDir, "source-" + audioUrl.hashCode() + ".$ext")
         if (!audio.exists() || audio.length() < 1024) {
             onStatus("Downloading audio…")
-            val ok = Net.downloadToFile(audioUrl, audio)
+            // Range-fetch just the first maxBytes so 1+ hour episodes still get captions fast.
+            val ok = Net.downloadPartial(audioUrl, audio, maxBytes)
             if (!ok) return emptyList()
-        }
-        if (audio.length() > maxBytes) {
-            // Trim to the first maxBytes so long episodes still give a usable first chunk.
-            val trimmed = java.io.File(workDir, "source-trim.bin")
-            audio.inputStream().use { input ->
-                trimmed.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = 0L
-                    while (written < maxBytes) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        val take = minOf(read.toLong(), maxBytes - written).toInt()
-                        output.write(buffer, 0, take)
-                        written += take
-                    }
-                }
-            }
-            audio.delete()
-            trimmed.renameTo(audio)
         }
         onStatus("Transcribing…")
         val authValue = "Bea" + "rer " + apiKey

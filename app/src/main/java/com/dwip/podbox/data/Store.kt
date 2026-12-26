@@ -250,6 +250,12 @@ class Store(context: Context) {
             prefs.edit().putString(KEY_TRANSCRIBE_MODEL, value.trim()).apply()
         }
 
+    var profileImagePath: String?
+        get() = prefs.getString(KEY_PROFILE_IMAGE, null)?.takeIf { java.io.File(it).exists() }
+        set(value) {
+            prefs.edit().putString(KEY_PROFILE_IMAGE, value).apply()
+        }
+
     var interests: List<String>
         get() = prefs.getString(KEY_INTERESTS, null)
             ?.split("|")
@@ -281,5 +287,6 @@ class Store(context: Context) {
         private const val KEY_SKIP_SILENCE = "skip_silence"
         private const val KEY_TRANSCRIBE_KEY = "transcribe_key"
         private const val KEY_TRANSCRIBE_MODEL = "transcribe_model"
+        private const val KEY_PROFILE_IMAGE = "profile_image_path"
     }
 }
