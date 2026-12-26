@@ -422,6 +422,8 @@ class AppState(context: Context) {
                 val published = withContext(Dispatchers.IO) { Transcripts.published(episode) }
                 val result = if (published.isNotEmpty()) {
                     published
+                } else if (!store.captionsAutoGenerate) {
+                    emptyList()
                 } else {
                     transcriptStatus = "Generating synced captions with Cloudflare…"
                     val generated = Transcripts.generate(
@@ -441,6 +443,8 @@ class AppState(context: Context) {
                 transcriptParagraphs = Transcripts.paragraphs(cues)
                 transcriptMessage = when {
                     cues.isNotEmpty() -> null
+                    !store.captionsAutoGenerate ->
+                        "Automatic caption generation is off. Turn it on in Settings to generate captions."
                     episode.transcripts.isEmpty() ->
                         "Caption generation failed for this episode. Check your Worker endpoint or Groq key in Settings and try again."
                     else -> "The transcript link in this feed did not return any captions."

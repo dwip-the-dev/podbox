@@ -43,8 +43,9 @@ object Transcripts {
     /** Captions from the self-hosted Cloudflare Worker endpoint. */
     suspend fun server(episode: Episode, serverBase: String?): List<Cue> {
         if (serverBase.isNullOrBlank()) return emptyList()
-        val url = serverBase.trimEnd('/') + "/transcribe?url=" + Net.enc(episode.audioUrl)
-        val body = Net.getText(url, 90_000) ?: return emptyList()
+        val durationParam = if (episode.durationSec > 0) "&duration=${episode.durationSec}" else ""
+        val url = serverBase.trimEnd('/') + "/transcribe?url=" + Net.enc(episode.audioUrl) + durationParam
+        val body = Net.getText(url, 180_000) ?: return emptyList()
         return parse(body)
     }
 
@@ -78,6 +79,7 @@ object Transcripts {
                     audioUrl = episode.audioUrl,
                     apiKey = apiKey ?: "",
                     workDir = workDir,
+                    durationSec = episode.durationSec,
                 )
                 if (cues.isNotEmpty()) channel.send(cues)
             }
@@ -113,7 +115,8 @@ object Transcripts {
         workDir: java.io.File,
         endpoint: String = GROQ_ENDPOINT,
         model: String = GROQ_MODEL,
-        maxBytes: Long = 10L * 1024 * 1024,
+        durationSec: Long = 0L,
+        maxBytes: Long = 18L * 1024 * 1024,
         onStatus: (String) -> Unit = {},
     ): List<Cue> {
         if (apiKey.isBlank()) return emptyList()
@@ -124,26 +127,70 @@ object Transcripts {
         val audio = java.io.File(workDir, "source-" + audioUrl.hashCode() + ".$ext")
         if (!audio.exists() || audio.length() < 1024) {
             onStatus("Downloading audio…")
-            // Range-fetch just the first maxBytes so 1+ hour episodes still get captions fast.
             val ok = Net.downloadPartial(audioUrl, audio, maxBytes)
             if (!ok) return emptyList()
         }
         onStatus("Transcribing…")
         val authValue = "Bea" + "rer " + apiKey
-        val body = Net.postFileMultipart(
-            url = endpoint,
-            file = audio,
-            fields = mapOf(
-                "model" to model,
-                "response_format" to "verbose_json",
-                "timestamp_granularities[]" to "segment",
-                "temperature" to "0",
-            ),
-            extraHeaders = mapOf("Authorization" to authValue),
+        val fields = mapOf(
+            "model" to model,
+            "response_format" to "verbose_json",
+            "timestamp_granularities[]" to "segment",
+            "temperature" to "0",
         )
-        audio.delete()
-        if (body.isNullOrBlank()) return emptyList()
-        return parse(body)
+        // Split into ~6 MB chunks and upload them in parallel so Groq responds much faster.
+        val chunkSize = 6L * 1024 * 1024
+        val total = audio.length().coerceAtLeast(1L)
+        val chunks = mutableListOf<Pair<java.io.File, Long>>()
+        val tempFiles = mutableListOf<java.io.File>()
+        try {
+            var start = 0L
+            var index = 0
+            while (start < total) {
+                val len = minOf(chunkSize, total - start)
+                val part = java.io.File(workDir, "chunk-" + audioUrl.hashCode() + "-$index.$ext")
+                audio.inputStream().use { input ->
+                    input.skipNBytes(start)
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (written < len) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            val take = minOf(read.toLong(), len - written).toInt()
+                            output.write(buffer, 0, take)
+                            written += take
+                        }
+                    }
+                }
+                if (part.length() < 1024) {
+                    part.delete()
+                    break
+                }
+                val offsetMs = if (durationSec > 0) (start.toFloat() / total * durationSec * 1000).toLong() else 0L
+                chunks += part to offsetMs
+                tempFiles += part
+                start += len
+                index++
+            }
+            return coroutineScope {
+                chunks.map { (part, offsetMs) ->
+                    async(Dispatchers.IO) {
+                        val body = Net.postFileMultipart(
+                            url = endpoint,
+                            file = part,
+                            fields = fields,
+                            extraHeaders = mapOf("Authorization" to authValue),
+                        )
+                        if (body.isNullOrBlank()) emptyList<Cue>()
+                        else parse(body).map { it.copy(startMs = it.startMs + offsetMs, endMs = it.endMs + offsetMs) }
+                    }
+                }.awaitAll().flatten().sortedBy { it.startMs }
+            }
+        } finally {
+            audio.delete()
+            tempFiles.forEach { it.delete() }
+        }
     }
 
     fun parse(body: String): List<Cue> {

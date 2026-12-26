@@ -59,12 +59,14 @@ export default {
       let format = "vtt";
       let language;
       let prompt;
+      let duration = 0;
 
       if (request.method === "GET") {
         audioUrl = (url.searchParams.get("url") || "").trim();
         format = (url.searchParams.get("format") || "vtt").toLowerCase();
         language = url.searchParams.get("lang") || undefined;
         prompt = url.searchParams.get("prompt") || undefined;
+        duration = Number(url.searchParams.get("duration")) || 0;
       } else {
         const contentType = request.headers.get("content-type") || "";
         if (!contentType.includes("application/json")) {
@@ -114,7 +116,8 @@ export default {
         `https://podbox-transcribe.internal/cache?url=${encodeURIComponent(audioUrl)}` +
         `&format=${encodeURIComponent(format)}` +
         `&lang=${encodeURIComponent(language || "")}` +
-        `&prompt=${encodeURIComponent(prompt || "")}`,
+        `&prompt=${encodeURIComponent(prompt || "")}` +
+        `&duration=${encodeURIComponent(duration)}`,
         { method: "GET" }
       );
       const cache = caches.default;
@@ -137,24 +140,46 @@ export default {
       }
 
       const audio = await fetchAudio(audioUrl, maxBytes);
+      const bytes = new Uint8Array(audio.bytes);
+      const totalBytes = audio.totalBytes > 0 ? audio.totalBytes : bytes.length;
+      const CHUNK_BYTES = 5 * 1024 * 1024;
+      const chunks = [];
+      for (let start = 0; start < bytes.length; start += CHUNK_BYTES) {
+        const end = Math.min(start + CHUNK_BYTES, bytes.length);
+        const offsetSec = duration > 0 ? (start / totalBytes) * duration : 0;
+        chunks.push({ data: bytes.subarray(start, end), offsetSec });
+      }
 
-      const input = {
-        audio: toBase64(audio),
-        task: "transcribe",
-        return_timestamps: true,
-      };
-      if (language) input.language = language;
-      if (prompt) input.initial_prompt = prompt;
-
-      let result;
-      try {
-        result = await env.AI.run(MODEL, input);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+      // Transcribe chunks in parallel so long episodes finish well inside the client timeout.
+      const settled = await Promise.allSettled(chunks.map(async (chunk) => {
+        const input = {
+          audio: toBase64(chunk.data),
+          task: "transcribe",
+          return_timestamps: true,
+        };
+        if (language) input.language = language;
+        if (prompt) input.initial_prompt = prompt;
+        const result = await env.AI.run(MODEL, input);
+        return normalizeSegments(result).map((s) => ({
+          start: s.start + chunk.offsetSec,
+          end: s.end + chunk.offsetSec,
+          text: s.text,
+        }));
+      }));
+      const merged = settled
+        .filter((r) => r.status === "fulfilled")
+        .flatMap((r) => r.value)
+        .sort((a, b) => a.start - b.start);
+      if (merged.length === 0) {
+        const failed = settled.find((r) => r.status === "rejected");
+        const message = failed ? String(failed.reason?.message || failed.reason) : "Transcription came back empty";
         return jsonResponse({ error: `Transcription failed: ${message}` }, 502);
       }
 
-      const body = renderTranscript(result, format);
+      const body = renderTranscript(
+        { segments: merged, text: merged.map((s) => s.text).join(" ") },
+        format
+      );
       if (!body || !body.trim()) {
         return jsonResponse({ error: "The transcription came back empty" }, 502);
       }
@@ -240,9 +265,12 @@ async function fetchAudio(audioUrl, maxBytes) {
     throw new Error(`Could not fetch audio (${response?.status || 502})`);
   }
 
+  const contentRange = response.headers.get("content-range");
+  const totalBytes = Number(contentRange?.split("/")[1]) || Number(response.headers.get("content-length")) || 0;
+
   if (!response.body) {
     const buffer = await response.arrayBuffer();
-    return buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer;
+    return { bytes: buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer, totalBytes };
   }
 
   const reader = response.body.getReader();
@@ -267,7 +295,7 @@ async function fetchAudio(audioUrl, maxBytes) {
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return merged.buffer;
+  return { bytes: merged.buffer, totalBytes };
 }
 
 function isBlockedHost(hostname) {

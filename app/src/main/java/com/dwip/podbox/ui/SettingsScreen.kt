@@ -173,6 +173,32 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-generate captions", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                        Text("Use Cloudflare / Groq when a feed has no transcript.", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+                    }
+                    var autoGen by remember { mutableStateOf(app.store.captionsAutoGenerate) }
+                    Switch(
+                        checked = autoGen,
+                        onCheckedChange = {
+                            autoGen = it
+                            app.store.captionsAutoGenerate = it
+                            app.notifySettingsChanged()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.onPrimary,
+                            checkedTrackColor = Palette.primary,
+                            uncheckedThumbColor = Palette.textDim,
+                            uncheckedTrackColor = Palette.muted,
+                        ),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Skip silences",
                             style = MaterialTheme.typography.titleMedium,

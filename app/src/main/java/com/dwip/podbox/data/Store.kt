@@ -163,6 +163,13 @@ class Store(context: Context) {
             prefs.edit().putBoolean(KEY_CC, value).apply()
         }
 
+    /** Master switch for generating captions from the Worker / Groq when the feed has none. */
+    var captionsAutoGenerate: Boolean
+        get() = prefs.getBoolean(KEY_CC_AUTO, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CC_AUTO, value).apply()
+        }
+
     var sleepTimerMinutes: Int
         get() = prefs.getInt(KEY_SLEEP, 0)
         set(value) {
@@ -317,6 +324,7 @@ class Store(context: Context) {
         private const val KEY_QUEUE = "queue"
         private const val KEY_TRANSCRIBE = "transcribe_endpoint"
         private const val KEY_CC = "captions_enabled"
+        private const val KEY_CC_AUTO = "captions_auto_generate"
         private const val KEY_SLEEP = "sleep_timer_minutes"
         private const val KEY_SPEED = "playback_speed"
         private const val KEY_USER_NAME = "user_name"
