@@ -44,7 +44,7 @@ object Net {
     private fun openFollowing(url: String, timeoutMs: Int): HttpURLConnection? {
         var current = url
         var hops = 0
-        while (hops <= 5) {
+        while (hops <= 12) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
@@ -93,7 +93,7 @@ object Net {
                 // Resolve redirects first so the Range header can be applied on the final host.
                 var current = url
                 var hops = 0
-                while (hops <= 5) {
+                while (hops <= 12) {
                     conn = (URL(current).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 30_000
                         readTimeout = 180_000
@@ -165,27 +165,27 @@ object Net {
     ): Boolean = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 25_000
-                readTimeout = 60_000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
-                setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
-            }
+            var current = url
             var hops = 0
-            val first = conn ?: return@withContext false
-            while (first.responseCode in 300..399 && hops <= 5) {
-                val location = first.getHeaderField("Location") ?: return@withContext false
-                first.disconnect()
-                conn = (URL(URL(url), location).openConnection() as HttpURLConnection).apply {
+            while (hops <= 12) {
+                conn = (URL(current).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 25_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
                     setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
                 }
-                hops++
+                val active = conn ?: return@withContext false
+                val code = active.responseCode
+                if (code in 300..399) {
+                    val location = active.getHeaderField("Location") ?: return@withContext false
+                    active.disconnect()
+                    current = URL(URL(current), location).toString()
+                    hops++
+                    continue
+                }
+                break
             }
             val c = conn ?: return@withContext false
             if (c.responseCode !in 200..299) return@withContext false
