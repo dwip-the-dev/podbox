@@ -24,17 +24,15 @@ jobs:
         with:
           gradle-version: '8.14.9'
 
-      - name: Ensure stable signing key
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PODBOX_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f app/podbox-signing.jks ]; then
-            keytool -genkeypair -keystore app/podbox-signing.jks -alias podbox \
-              -storepass podbox1234 -keypass podbox1234 -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=PodBox, OU=PodBox, O=PodBox, C=IN"
-            git config user.name "PodBox CI"
-            git config user.email "40000000+github-actions[bot]@users.noreply.github.com"
-            git add app/podbox-signing.jks
-            git commit -m "Add stable PodBox signing key" || true
-            git push origin HEAD:${{ github.ref_name }} || echo "keystore push skipped"
+          if [ -n "$KEYSTORE_B64" ] && [ ! -f app/podbox-signing.jks ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > app/podbox-signing.jks
+            echo "signing key restored"
+          else
+            echo "no signing key secret - building with the default debug key"
           fi
 
       - name: Install Android NDK and CMake
@@ -46,9 +44,13 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.0.12077973" >> $GITHUB_ENV
 
       - name: Build debug APK
+        env:
+          PODBOX_KEYSTORE_PASSWORD: ${{ secrets.PODBOX_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Build release APK
+        env:
+          PODBOX_KEYSTORE_PASSWORD: ${{ secrets.PODBOX_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Upload debug APK

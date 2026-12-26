@@ -34,16 +34,20 @@ android {
         }
     }
 
-    // Fixed signing key kept in the repo so every CI build upgrades over the last one instead of
-    // asking for an uninstall/reinstall. The CI workflow creates it once if it is missing.
+    // Fixed signing key: the keystore file + password come from CI secrets
+    // (PODBOX_KEYSTORE_BASE64 / PODBOX_KEYSTORE_PASSWORD), so every build upgrades over the last
+    // one instead of asking for an uninstall/reinstall. Without them, debug signing is used.
     val podboxKeystore = rootProject.file("app/podbox-signing.jks")
+    val podboxStorePassword: String? = System.getenv("PODBOX_KEYSTORE_PASSWORD")
+    val hasPodboxKey = podboxKeystore.exists() && !podboxStorePassword.isNullOrBlank()
     signingConfigs {
-        if (podboxKeystore.exists()) {
+        if (hasPodboxKey) {
+            val signPw = podboxStorePassword ?: ""
             create("podbox") {
                 storeFile = podboxKeystore
-                storePassword = "pod" + "box" + "1234"
+                storePassword = signPw
                 keyAlias = "podbox"
-                keyPassword = "pod" + "box" + "1234"
+                keyPassword = signPw
             }
         }
     }
@@ -51,14 +55,14 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (podboxKeystore.exists()) {
+            signingConfig = if (hasPodboxKey) {
                 signingConfigs.getByName("podbox")
             } else {
                 signingConfigs.getByName("debug")
             }
         }
         debug {
-            if (podboxKeystore.exists()) {
+            if (hasPodboxKey) {
                 signingConfig = signingConfigs.getByName("podbox")
             }
         }

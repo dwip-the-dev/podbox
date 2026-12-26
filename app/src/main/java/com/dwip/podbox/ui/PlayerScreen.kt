@@ -522,14 +522,14 @@ private fun PlayerTopBar(
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        TopIcon(Icons.Rounded.Share, "Share") {
+        TopIcon(Icons.Rounded.Share, "Share", onClick = {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, episode.title)
                 putExtra(Intent.EXTRA_TEXT, "${episode.title} — ${episode.podcastTitle}\n${episode.audioUrl}")
             }
             runCatching { context.startActivity(Intent.createChooser(send, "Share episode")) }
-        }
+        })
         TopIcon(Icons.Rounded.MoreHoriz, "More options", onMenu)
     }
 }

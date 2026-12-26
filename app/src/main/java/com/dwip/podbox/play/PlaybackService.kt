@@ -72,11 +72,11 @@ class PlaybackService : MediaSessionService() {
         // The media notification uses PodBox's own mark instead of Media3's generic icon.
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build()
         notificationProvider.setSmallIcon(R.drawable.ic_stat_podbox)
+        setMediaNotificationProvider(notificationProvider)
 
         mediaSession = MediaSession.Builder(this, player)
             .setId("podbox")
             .setCallback(callback)
-            .setMediaNotificationProvider(notificationProvider)
             .build()
     }
 

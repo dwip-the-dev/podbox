@@ -1,0 +1,22 @@
+name: Generate signing key (one-off)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate keystore
+        env:
+          PODBOX_KEYSTORE_PASSWORD: ${{ secrets.PODBOX_KEYSTORE_PASSWORD }}
+        run: |
+          keytool -genkeypair -keystore podbox-signing.jks -alias podbox \
+            -storepass "$PODBOX_KEYSTORE_PASSWORD" -keypass "$PODBOX_KEYSTORE_PASSWORD" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=PodBox, OU=PodBox, O=PodBox, C=IN"
+      - name: Upload keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: podbox-keystore
+          path: podbox-signing.jks
