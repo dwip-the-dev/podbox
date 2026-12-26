@@ -29,16 +29,22 @@ PodBox at a transcribe endpoint you host yourself (a Cloudflare Worker is includ
 3. A 150 ms ticker reads the Media3 player position; the transcript looks up the active cue by
    binary search and highlights / auto-scrolls to it. Tapping a line seeks the player.
 
-## Transcription: the three free routes
+## Transcription: the free routes
 
 PodBox tries these in order, so most episodes cost nothing and need no setup:
 
 1. **The podcast's own transcript.** Many feeds publish `<podcast:transcript>` (VTT/SRT/JSON).
    PodBox reads it directly — instant, offline, zero cost.
-2. **A free Whisper key.** Settings → *Free Whisper key (Groq)*. Keys are free at
+2. **On-device Whisper (primary).** A 75 MB `ggml-tiny.en` model is bundled in the APK and runs
+   entirely on the phone via whisper.cpp (no key, no server, works offline). Audio is decoded to
+   16 kHz mono with MediaCodec and transcribed in 5-minute blocks so captions appear as they are
+   ready. Generated captions are cached on disk, so an episode is only transcribed once.
+   Settings → *Subtitles & transcript* → **On-device captions** turns it off.
+3. **A free Whisper key.** Settings → *Free Whisper key (Groq)*. Keys are free at
    console.groq.com (no card). PodBox downloads the audio, uploads it, and gets a
-   time-stamped VTT back — usually within a few seconds. This runs from the device.
-3. **Your own transcribe worker.** Self-hosted (Cloudflare Workers AI), see below.
+   time-stamped VTT back — usually within a few seconds. Used when on-device captions are off or
+   fail.
+4. **Your own transcribe worker.** Self-hosted (Cloudflare Workers AI), see below.
 
 If an episode has none of these, the transcript panel tells you exactly which step to take.
 
@@ -66,7 +72,8 @@ The APK is built by GitHub Actions on every push to `main`:
 
 - **Actions → Android CI → latest run → Artifacts → `podbox-debug` / `podbox-release`**
 
-Locally (needs JDK 17 and an Android SDK with platform 36):
+Locally (needs JDK 17, an Android SDK with platform 36, NDK 27.0.12077973 and CMake 3.22.1 —
+the Whisper engine is built from `app/src/main/cpp`):
 
 ```bash
 gradle :app:assembleDebug

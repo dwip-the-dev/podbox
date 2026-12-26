@@ -1,6 +1,8 @@
 package com.dwip.podbox.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -50,8 +52,11 @@ object Transcripts {
     }
 
     /**
-     * Races the Worker and Groq in parallel; the first one to return usable cues wins
-     * and the slower job is cancelled. Used when the feed has no published transcript.
+     * Races every available caption generator in parallel; the first one to return usable cues
+     * wins and the slower jobs are cancelled. Used when the feed has no published transcript.
+     *
+     * @param onDevice optional block that runs the bundled on-device Whisper model. When it is
+     *   supplied it races alongside the Worker / Groq so the phone can caption offline.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun generate(
@@ -59,10 +64,12 @@ object Transcripts {
         serverBase: String?,
         apiKey: String?,
         workDir: java.io.File,
+        onDevice: (suspend () -> List<Cue>)? = null,
     ): List<Cue> = coroutineScope {
         val hasWorker = !serverBase.isNullOrBlank()
         val hasGroq = !apiKey.isNullOrBlank()
-        if (!hasWorker && !hasGroq) return@coroutineScope emptyList()
+        val hasOnDevice = onDevice != null
+        if (!hasWorker && !hasGroq && !hasOnDevice) return@coroutineScope emptyList()
 
         val channel = Channel<List<Cue>>(Channel.UNLIMITED)
         val jobs = mutableListOf<Job>()
@@ -84,6 +91,12 @@ object Transcripts {
                 if (cues.isNotEmpty()) channel.send(cues)
             }
         }
+        if (onDevice != null) {
+            jobs += launch(Dispatchers.IO) {
+                val cues = runCatching { onDevice() }.getOrDefault(emptyList())
+                if (cues.isNotEmpty()) channel.send(cues)
+            }
+        }
         // Sentinel returns an empty list once all providers finish with nothing, so the UI never hangs.
         val sentinel = launch(Dispatchers.IO) {
             jobs.joinAll()
@@ -96,6 +109,38 @@ object Transcripts {
             jobs.forEach { it.cancel() }
             channel.close()
         }
+    }
+
+    // ---------------------------------------------------------------- on-disk caption cache
+
+    /** Cached captions for an episode (VTT on disk), so a show is only transcribed once. */
+    fun cached(dir: java.io.File, episodeId: String): List<Cue> {
+        val file = java.io.File(dir, safeName(episodeId) + ".vtt")
+        if (!file.exists() || file.length() < 32L) return emptyList()
+        return runCatching { parseVtt(file.readText()) }.getOrDefault(emptyList())
+    }
+
+    fun cache(dir: java.io.File, episodeId: String, cues: List<Cue>) {
+        if (cues.isEmpty()) return
+        runCatching {
+            dir.mkdirs()
+            val sb = StringBuilder("WEBVTT\n\n")
+            for (c in cues) {
+                sb.append(formatTime(c.startMs)).append(" --> ").append(formatTime(c.endMs)).append('\n')
+                sb.append(c.text.replace('\n', ' ')).append("\n\n")
+            }
+            java.io.File(dir, safeName(episodeId) + ".vtt").writeText(sb.toString())
+        }
+    }
+
+    private fun safeName(id: String): String = id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    fun formatTime(ms: Long): String {
+        val h = ms / 3_600_000
+        val m = (ms % 3_600_000) / 60_000
+        val s = (ms % 60_000) / 1000
+        val milli = ms % 1000
+        return String.format(Locale.US, "%02d:%02d:%02d.%03d", h, m, s, milli)
     }
 
     // ---------------------------------------------------------------- remote whisper

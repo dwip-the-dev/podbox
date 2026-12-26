@@ -1048,7 +1048,7 @@ private fun TranscriptSheet(
     onAudioOutput: () -> Unit,
 ) {
     when {
-        app.transcriptLoading -> {
+        app.transcriptLoading && app.transcriptParagraphs.isEmpty() -> {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 LottieWaveform(Modifier.size(120.dp, 60.dp))
                 Text(app.transcriptStatus ?: "Generating synced captions…", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f))
@@ -1085,6 +1085,14 @@ private fun TranscriptSheet(
                 }
             }
             Column(Modifier.fillMaxSize()) {
+                if (app.transcriptLoading) {
+                    Text(
+                        text = app.transcriptStatus ?: "Transcribing on device…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.primary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

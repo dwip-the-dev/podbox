@@ -18,6 +18,22 @@ android {
         versionName = "1.0.0"
     }
 
+    ndkVersion = "27.0.12077973"
+
+    defaultConfig {
+        ndk {
+            // Whisper runs on the phone CPU; arm64 is the main target, armv7 for older phones.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -42,6 +58,14 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    androidResources {
+        // Keep the 75 MB ggml model uncompressed so it can be memory-mapped instead of inflated.
+        noCompress += "bin"
     }
 }
 

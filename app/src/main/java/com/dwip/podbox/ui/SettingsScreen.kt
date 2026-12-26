@@ -199,6 +199,36 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("On-device captions", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                        Text(
+                            "Whisper tiny.en (75 MB model included). Runs on this phone — works offline, no key, no server. Turn off to use Cloudflare / Groq instead.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.textDim,
+                        )
+                    }
+                    var onDevice by remember { mutableStateOf(app.store.onDeviceCaptions) }
+                    Switch(
+                        checked = onDevice,
+                        onCheckedChange = {
+                            onDevice = it
+                            app.store.onDeviceCaptions = it
+                            app.notifySettingsChanged()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.onPrimary,
+                            checkedTrackColor = Palette.primary,
+                            uncheckedThumbColor = Palette.textDim,
+                            uncheckedTrackColor = Palette.muted,
+                        ),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Skip silences",
                             style = MaterialTheme.typography.titleMedium,
@@ -234,7 +264,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "PodBox reads transcripts published in the podcast feed first. For episodes with none, the Worker and Groq race in parallel and the first captions returned are shown.",
+                    text = "PodBox reads transcripts published in the podcast feed first. For episodes with none, the on-device Whisper model runs on this phone. If on-device captions are off or fail, the Worker and Groq race in parallel and the first captions returned are shown.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.textDim,
                 )

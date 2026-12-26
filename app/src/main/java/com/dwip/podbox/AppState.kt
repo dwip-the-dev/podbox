@@ -11,6 +11,7 @@ import com.dwip.podbox.data.Podcast
 import com.dwip.podbox.data.Rss
 import com.dwip.podbox.data.Store
 import com.dwip.podbox.data.Transcripts
+import com.dwip.podbox.data.Whisper
 import com.dwip.podbox.play.PlayerHub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -415,8 +416,13 @@ class AppState(context: Context) {
         transcriptLoading = true
 
         transcriptJob = scope.launch {
-            val cached = transcriptCache[episode.id]
+            val captionDir = java.io.File(appContext.filesDir, "captions")
+            val ramCache = transcriptCache[episode.id]
+            val cached = ramCache?.takeIf { it.isNotEmpty() } ?: withContext(Dispatchers.IO) {
+                Transcripts.cached(captionDir, episode.id)
+            }.ifEmpty { null }
             val cues = if (cached != null) {
+                transcriptCache[episode.id] = cached
                 cached
             } else {
                 val published = withContext(Dispatchers.IO) { Transcripts.published(episode) }
@@ -425,17 +431,42 @@ class AppState(context: Context) {
                 } else if (!store.captionsAutoGenerate) {
                     emptyList()
                 } else {
-                    transcriptStatus = "Generating synced captions with Cloudflare…"
-                    val generated = Transcripts.generate(
+                    // Primary route: the bundled on-device Whisper model (offline, no key).
+                    var onDeviceCues = emptyList<Cue>()
+                    if (store.onDeviceCaptions && Whisper.isBundled(appContext)) {
+                        transcriptStatus = "Transcribing on device…"
+                        onDeviceCues = Whisper.transcribeUrl(
+                            context = appContext,
+                            audioUrl = episode.audioUrl,
+                            onStatus = { msg -> transcriptStatus = msg },
+                            onPartial = { partial ->
+                                // Show captions as each 5-minute block finishes.
+                                if (partial.isNotEmpty() && transcriptEpisode?.id == episode.id) {
+                                    withContext(Dispatchers.Main) {
+                                        transcriptCues = partial
+                                        transcriptParagraphs = Transcripts.paragraphs(partial)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    // Fallback: the Worker / Groq race, only when on-device produced nothing.
+                    val remoteReady = onDeviceCues.isEmpty() &&
+                        (!store.transcribeEndpoint.isNullOrBlank() || !store.transcribeKey.isNullOrBlank())
+                    if (remoteReady) transcriptStatus = "Generating synced captions with Cloudflare…"
+                    val generated = if (onDeviceCues.isNotEmpty()) onDeviceCues else if (remoteReady) Transcripts.generate(
                         episode = episode,
                         serverBase = store.transcribeEndpoint,
                         apiKey = store.transcribeKey,
                         workDir = java.io.File(appContext.cacheDir, "transcribe"),
-                    )
+                    ) else emptyList()
                     transcriptStatus = null
                     generated
                 }
-                if (result.isNotEmpty()) transcriptCache[episode.id] = result
+                if (result.isNotEmpty()) {
+                    transcriptCache[episode.id] = result
+                    withContext(Dispatchers.IO) { Transcripts.cache(captionDir, episode.id, result) }
+                }
                 result
             }
             if (transcriptEpisode?.id == episode.id) {
@@ -445,6 +476,8 @@ class AppState(context: Context) {
                     cues.isNotEmpty() -> null
                     !store.captionsAutoGenerate ->
                         "Automatic caption generation is off. Turn it on in Settings to generate captions."
+                    episode.transcripts.isEmpty() && store.onDeviceCaptions && !Whisper.isBundled(appContext) ->
+                        "The on-device model is missing from this build. Turn on Cloudflare / Groq in Settings and try again."
                     episode.transcripts.isEmpty() ->
                         "Caption generation failed for this episode. Check your Worker endpoint or Groq key in Settings and try again."
                     else -> "The transcript link in this feed did not return any captions."

@@ -170,6 +170,13 @@ class Store(context: Context) {
             prefs.edit().putBoolean(KEY_CC_AUTO, value).apply()
         }
 
+    /** On-device Whisper (bundled 75 MB tiny.en model). On by default: works offline, no key. */
+    var onDeviceCaptions: Boolean
+        get() = prefs.getBoolean(KEY_CC_ON_DEVICE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CC_ON_DEVICE, value).apply()
+        }
+
     var sleepTimerMinutes: Int
         get() = prefs.getInt(KEY_SLEEP, 0)
         set(value) {
@@ -325,6 +332,7 @@ class Store(context: Context) {
         private const val KEY_TRANSCRIBE = "transcribe_endpoint"
         private const val KEY_CC = "captions_enabled"
         private const val KEY_CC_AUTO = "captions_auto_generate"
+        private const val KEY_CC_ON_DEVICE = "captions_on_device"
         private const val KEY_SLEEP = "sleep_timer_minutes"
         private const val KEY_SPEED = "playback_speed"
         private const val KEY_USER_NAME = "user_name"
