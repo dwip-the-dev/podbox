@@ -2,6 +2,9 @@ package com.dwip.podbox.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -15,12 +18,13 @@ object Whisper {
 
     const val ASSET_PATH = "whisper/ggml-tiny.en.bin"
     private const val MODEL_NAME = "ggml-tiny.en.bin"
+
     /**
-     * Audio is transcribed in 5-minute blocks. whisper.cpp still uses its 30 s internal windows;
-     * the block size only decides how often finished captions are handed back to the UI so long
-     * episodes start showing subtitles straight away.
+     * Audio is decoded and transcribed in 1-minute blocks: whisper.cpp still works through its
+     * 30 s windows internally, while the block size decides how often progress and finished
+     * captions reach the UI.
      */
-    private const val CHUNK_SECONDS = 300
+    private const val CHUNK_SECONDS = 60
     private const val MAX_AUDIO_BYTES = 220L * 1024 * 1024
 
     private var handle: Long = 0L
@@ -72,10 +76,13 @@ object Whisper {
     }
 
     /**
-     * Transcribes an episode entirely on device.
+     * Transcribes an episode entirely on device: audio is decoded straight from the file in
+     * 1-minute blocks and each block is transcribed as soon as it is ready, so captions start
+     * appearing quickly and progress moves continuously.
      *
      * @param audioFile a downloaded copy of the episode audio
      * @param onStatus human readable progress for the transcript panel
+     * @param onPartial called with everything transcribed so far after each block
      */
     suspend fun transcribe(
         context: Context,
@@ -84,7 +91,6 @@ object Whisper {
         onPartial: (suspend (List<Cue>) -> Unit)? = null,
     ): List<Cue> = withContext(Dispatchers.IO) {
         if (!busy.compareAndSet(false, true)) return@withContext emptyList()
-        val pcmFile = File(context.cacheDir, "whisper-${audioFile.nameWithoutExtension}.pcm")
         try {
             val h = openHandle(context)
             if (h == 0L) {
@@ -92,44 +98,46 @@ object Whisper {
                 return@withContext emptyList()
             }
 
-            onStatus("Preparing audio for on-device captions…")
-            var decoded = pcmFile.exists() && pcmFile.length() > 32_000L
-            if (!decoded) {
-                decoded = AudioDecoder.decodeTo16kMono(audioFile, pcmFile) { progress ->
-                    onStatus("Preparing audio… ${(progress * 100).toInt()}%")
-                }
-            }
-            if (!decoded) {
+            val cues = mutableListOf<Cue>()
+            var offsetMs = 0L
+            val ctx = currentCoroutineContext()
+            onStatus("Transcribing on device… 0%")
+
+            val decoded = AudioDecoder.stream16kMono(
+                source = audioFile,
+                blockSamples = CHUNK_SECONDS * AudioDecoder.TARGET_RATE,
+                onProgress = { fraction ->
+                    val pct = (fraction * 100).toInt().coerceIn(0, 99)
+                    val doneMin = offsetMs / 60_000L
+                    onStatus(
+                        if (fraction > 0f) "Transcribing on device… $pct%"
+                        else "Transcribing on device… ${doneMin}min done"
+                    )
+                },
+                isCancelled = { !ctx.isActive },
+                onBlock = { pcm ->
+                    val segments = WhisperNative.nativeTranscribe(h, pcm, 0)
+                    if (segments != null) {
+                        for (line in segments) {
+                            val parts = line.split('\t', limit = 3)
+                            if (parts.size < 3) continue
+                            val s = (parts[0].toLongOrNull() ?: continue) + offsetMs
+                            val e = (parts[1].toLongOrNull() ?: s) + offsetMs
+                            val text = Transcripts.cleanText(parts[2])
+                            if (text.isBlank()) continue
+                            cues.add(Cue(s, if (e > s) e else s + 1500, text))
+                        }
+                    }
+                    offsetMs += pcm.size * 1000L / AudioDecoder.TARGET_RATE
+                    if (onPartial != null) {
+                        runBlocking { onPartial(cues.sortedBy { it.startMs }) }
+                    }
+                },
+            )
+            if (!decoded && cues.isEmpty()) {
+                if (!ctx.isActive) return@withContext emptyList()
                 onStatus("Could not decode this episode's audio")
                 return@withContext emptyList()
-            }
-
-            val totalSamples = pcmFile.length() / 2
-            val chunkSamples = CHUNK_SECONDS * AudioDecoder.TARGET_RATE
-            val cues = mutableListOf<Cue>()
-            var start = 0L
-            while (start < totalSamples) {
-                val offsetMs = start * 1000L / AudioDecoder.TARGET_RATE
-                val pcm = AudioDecoder.readPcmChunk(pcmFile, start, chunkSamples)
-                if (pcm.isEmpty()) break
-                val segments = WhisperNative.nativeTranscribe(h, pcm, 0)
-                if (segments != null) {
-                    for (line in segments) {
-                        val parts = line.split('\t', limit = 3)
-                        if (parts.size < 3) continue
-                        val s = (parts[0].toLongOrNull() ?: continue) + offsetMs
-                        val e = (parts[1].toLongOrNull() ?: s) + offsetMs
-                        val text = Transcripts.cleanText(parts[2])
-                        if (text.isBlank()) continue
-                        cues.add(Cue(s, if (e > s) e else s + 1500, text))
-                    }
-                }
-                start += pcm.size
-                val pct = ((start.toFloat() / totalSamples.toFloat()) * 100).toInt().coerceIn(0, 100)
-                onStatus("Transcribing on device… $pct%")
-                if (onPartial != null) {
-                    onPartial(cues.sortedBy { it.startMs })
-                }
             }
             onStatus("On-device captions ready")
             return@withContext cues
@@ -138,7 +146,6 @@ object Whisper {
         } catch (_: Throwable) {
             emptyList()
         } finally {
-            pcmFile.delete()
             busy.set(false)
         }
     }

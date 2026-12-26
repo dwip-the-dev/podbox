@@ -31,6 +31,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -942,9 +943,7 @@ private fun FullScreenTranscript(
     var searchQuery by remember { mutableStateOf("") }
     LaunchedEffect(activeParagraph, searchQuery) {
         if (activeParagraph >= 0 && searchQuery.isBlank()) {
-            runCatching {
-                listState.animateScrollToItem((activeParagraph - 2).coerceAtLeast(0), scrollOffset = -60)
-            }
+            runCatching { centerItem(listState, activeParagraph) }
         }
     }
 
@@ -1033,6 +1032,37 @@ private fun SheetTabButton(
                 .clip(CircleShape)
                 .background(if (active) Palette.primary else Color.Transparent),
         )
+    }
+}
+
+@Composable
+/**
+ * Scrolls the transcript so the line being spoken sits in the middle of the viewport.
+ */
+private suspend fun centerItem(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    index: Int,
+) {
+    val info = listState.layoutInfo
+    val viewport = info.viewportEndOffset - info.viewportStartOffset
+    if (viewport <= 0) {
+        runCatching { listState.animateScrollToItem(index) }
+        return
+    }
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item != null) {
+        val targetTop = (viewport - item.size) / 2
+        val delta = item.offset - targetTop
+        if (abs(delta) > 6) {
+            runCatching {
+                listState.animateScrollBy(delta.toFloat(), androidx.compose.animation.core.tween(320))
+            }
+        }
+    } else {
+        val approxHeight = 110
+        runCatching {
+            listState.animateScrollToItem(index, scrollOffset = -((viewport - approxHeight) / 2))
+        }
     }
 }
 
@@ -1148,25 +1178,6 @@ private fun TranscriptSheet(
                             distance == 1 -> 0.62f
                             else -> 0.42f
                         }
-                        val spoken = activeCue?.text?.trim().orEmpty()
-                        val start = if (isActive && spoken.isNotBlank()) p.text.indexOf(spoken, ignoreCase = true) else -1
-                        val annotated = androidx.compose.ui.text.buildAnnotatedString {
-                            if (start >= 0) {
-                                append(p.text.substring(0, start))
-                                withStyle(
-                                    androidx.compose.ui.text.SpanStyle(
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 26.sp,
-                                    ),
-                                ) {
-                                    append(p.text.substring(start, start + spoken.length))
-                                }
-                                append(p.text.substring(start + spoken.length))
-                            } else {
-                                append(p.text)
-                            }
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1183,9 +1194,9 @@ private fun TranscriptSheet(
                                 )
                             }
                             Text(
-                                text = annotated,
+                                text = p.text,
                                 style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = if (isActive) 24.sp else 21.sp,
+                                    fontSize = if (isActive) 23.sp else 21.sp,
                                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                                     letterSpacing = (-0.3).sp,
                                 ),
