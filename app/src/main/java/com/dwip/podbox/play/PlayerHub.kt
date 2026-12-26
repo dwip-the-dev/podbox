@@ -149,7 +149,20 @@ object PlayerHub {
             audioInfo = audioInfo,
         )
         if (next != current) _ui.value = next
+
+        // Mark the episode completed once it reaches the last 2 minutes, so a stray tail
+        // (credits, a skipped outro) never leaves it sitting in "in progress".
+        val ep = current.episode
+        if (ep != null && duration > 240_000L && next.positionMs >= duration - 120_000L) {
+            if (nearEndMarkedId != ep.id) {
+                nearEndMarkedId = ep.id
+                store?.setPlayed(ep.id, true)
+                onPlayedChanged?.invoke(ep.id, true)
+            }
+        }
     }
+
+    private var nearEndMarkedId: String? = null
 
     // ------------------------------------------------------------- transport
 
@@ -172,6 +185,7 @@ object PlayerHub {
             return
         }
         saveProgress()
+        nearEndMarkedId = null
         _ui.value = _ui.value.copy(
             episode = episode,
             positionMs = 0L,
@@ -227,8 +241,13 @@ object PlayerHub {
 
     fun seekTo(ms: Long) {
         val c = controller ?: return
-        c.seekTo(ms.coerceAtLeast(0L))
-        _ui.value = _ui.value.copy(positionMs = ms.coerceAtLeast(0L))
+        val duration = _ui.value.durationMs
+        val target = ms.coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+        // A near-duplicate seek (double tap, recomposition) would restart the audio pipeline for
+        // nothing, which knocks captions out of sync — skip it.
+        if (kotlin.math.abs(target - c.currentPosition) < 400L) return
+        c.seekTo(target)
+        _ui.value = _ui.value.copy(positionMs = target)
     }
 
     fun seekBy(deltaMs: Long) {

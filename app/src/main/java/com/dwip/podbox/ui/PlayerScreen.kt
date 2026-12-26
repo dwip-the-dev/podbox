@@ -172,11 +172,13 @@ fun PlayerScreen(
     var audioOpen by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var ambient by remember { mutableStateOf(false) }
     var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
     var bookmarkRevision by remember { mutableStateOf(0) }
 
     BackHandler {
         when {
+            ambient -> ambient = false
             menuOpen -> menuOpen = false
             audioOpen -> audioOpen = false
             showBookmarks -> showBookmarks = false
@@ -289,39 +291,50 @@ fun PlayerScreen(
                 return@Column
             }
 
-            PlayerTopBar(
-                episode = episode,
-                onClose = onClose,
-                captionsOn = app.captionsEnabled,
-                onToggleCC = { app.applyCaptionsEnabled(!app.captionsEnabled) },
-                onMenu = { menuOpen = true },
-            )
-
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                MainBody(
+            if (ambient) {
+                AmbientBody(
                     app = app,
                     ui = ui,
                     episode = episode,
                     activeCue = activeCue,
+                    onExit = { ambient = false },
+                )
+            } else {
+                PlayerTopBar(
+                    episode = episode,
+                    onClose = onClose,
+                    captionsOn = app.captionsEnabled,
+                    onToggleCC = { app.applyCaptionsEnabled(!app.captionsEnabled) },
                     onMenu = { menuOpen = true },
                 )
-            }
 
-            PlayerControls(
-                app = app,
-                ui = ui,
-                sleepActive = sleepRemaining > 0 || app.stopAtEpisodeEnd,
-                onSleep = { showSleepDialog = true },
-            )
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    MainBody(
+                        app = app,
+                        ui = ui,
+                        episode = episode,
+                        activeCue = activeCue,
+                        onMenu = { menuOpen = true },
+                        onToggleAmbient = { ambient = true },
+                    )
+                }
 
-            if (activeTab != SheetTab.TRANSCRIPT) {
-                PlayerBottomSheet(
+                PlayerControls(
                     app = app,
                     ui = ui,
-                    episode = episode,
-                    activeTab = activeTab,
-                    onTab = { activeTab = it },
+                    sleepActive = sleepRemaining > 0 || app.stopAtEpisodeEnd,
+                    onSleep = { showSleepDialog = true },
                 )
+
+                if (activeTab != SheetTab.TRANSCRIPT) {
+                    PlayerBottomSheet(
+                        app = app,
+                        ui = ui,
+                        episode = episode,
+                        activeTab = activeTab,
+                        onTab = { activeTab = it },
+                    )
+                }
             }
         }
 
@@ -566,6 +579,7 @@ private fun MainBody(
     episode: Episode,
     activeCue: Cue?,
     onMenu: () -> Unit,
+    onToggleAmbient: () -> Unit,
 ) {
     val pausedScale by animateFloatAsState(
         targetValue = if (ui.isPlaying) 1f else 0.88f,
@@ -591,7 +605,15 @@ private fun MainBody(
                     .shadow(18.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF1C1C1E))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                    // Double-tap the artwork to enter ambient mode. Horizontal drags are swallowed
+                    // so nothing on the artwork can change episodes.
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { onToggleAmbient() })
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ -> change.consume() }
+                    },
             ) {
                 if (!episode.podcastArtwork.isNullOrBlank()) {
                     AsyncImage(
@@ -666,6 +688,117 @@ private fun MainBody(
                 )
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ ambient mode
+
+/**
+ * Distraction-free mode: small artwork near the top, and the sentence being spoken in a box
+ * right under it using the same caption look as the overlay. No controls at all — double-tap
+ * the artwork (or press back) to leave.
+ */
+@Composable
+private fun AmbientBody(
+    app: AppState,
+    ui: PlayerUi,
+    episode: Episode,
+    activeCue: Cue?,
+    onExit: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(26.dp))
+        Box(
+            modifier = Modifier
+                .size(128.dp)
+                .shadow(16.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1C1C1E))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { onExit() })
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ -> change.consume() }
+                },
+        ) {
+            if (!episode.podcastArtwork.isNullOrBlank()) {
+                AsyncImage(
+                    model = episode.podcastArtwork,
+                    contentDescription = episode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = episode.podcastTitle,
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            color = Color.White.copy(alpha = 0.55f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(18.dp))
+
+        // The sentence box: same style as the caption that sits on the artwork.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.Black.copy(alpha = 0.42f))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (activeCue != null) {
+                AnimatedContent(
+                    targetState = activeCue.text,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "ambientCue",
+                ) { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = if (app.transcriptLoading) {
+                        app.transcriptStatus ?: "Transcribing on device…"
+                    } else {
+                        if (app.captionsEnabled) "No captions yet — tap the artwork twice to go back"
+                        else "Captions are off — tap the artwork twice to go back"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.55f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "Double-tap the artwork to exit",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.32f),
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -952,8 +1085,10 @@ private fun FullScreenTranscript(
         if (byTime >= 0) byTime else -1
     }
     var searchQuery by remember { mutableStateOf("") }
+    val lastLineTap = remember { mutableStateOf(0L) }
     LaunchedEffect(activeParagraph, searchQuery) {
-        if (activeParagraph >= 0 && searchQuery.isBlank()) {
+        val justTapped = System.currentTimeMillis() - lastLineTap.value < 2500L
+        if (activeParagraph >= 0 && searchQuery.isBlank() && !justTapped && !listState.isScrollInProgress) {
             runCatching { centerItem(listState, activeParagraph) }
         }
     }
@@ -1008,6 +1143,7 @@ private fun FullScreenTranscript(
             episode = episode,
             listState = listState,
             activeParagraph = activeParagraph,
+            onLineSeek = { lastLineTap.value = System.currentTimeMillis() },
             activeCue = activeCue,
             searchQuery = searchQuery,
             onSearchQuery = { searchQuery = it },
@@ -1106,6 +1242,7 @@ private fun TranscriptSheet(
     episode: Episode,
     listState: androidx.compose.foundation.lazy.LazyListState,
     activeParagraph: Int,
+    onLineSeek: () -> Unit = {},
     activeCue: Cue?,
     searchQuery: String,
     onSearchQuery: (String) -> Unit,
@@ -1246,7 +1383,12 @@ private fun TranscriptSheet(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { PlayerHub.seekTo(p.startMs) },
+                                    .clickable {
+                                        // Jump to the start of the tapped line, and hold off the
+                                        // auto-centre for a moment so the list doesn't yank itself.
+                                        onLineSeek()
+                                        PlayerHub.seekTo(p.startMs)
+                                    },
                             )
                         }
                     }
