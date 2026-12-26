@@ -57,7 +57,6 @@ object Transcripts {
         serverBase: String?,
         apiKey: String?,
         workDir: java.io.File,
-        onStatus: (String) -> Unit = {},
     ): List<Cue> = coroutineScope {
         val hasWorker = !serverBase.isNullOrBlank()
         val hasGroq = !apiKey.isNullOrBlank()
@@ -73,11 +72,11 @@ object Transcripts {
         }
         if (hasGroq) {
             jobs += launch(Dispatchers.IO) {
+                // Small phone-side slice so the Cloudflare Worker (server-side fetch) usually wins first.
                 val cues = transcribeRemotely(
                     audioUrl = episode.audioUrl,
                     apiKey = apiKey ?: "",
                     workDir = workDir,
-                    onStatus = onStatus,
                 )
                 if (cues.isNotEmpty()) channel.send(cues)
             }
@@ -107,7 +106,7 @@ object Transcripts {
         workDir: java.io.File,
         endpoint: String = GROQ_ENDPOINT,
         model: String = GROQ_MODEL,
-        maxBytes: Long = 22L * 1024 * 1024,
+        maxBytes: Long = 10L * 1024 * 1024,
         onStatus: (String) -> Unit = {},
     ): List<Cue> {
         if (apiKey.isBlank()) return emptyList()

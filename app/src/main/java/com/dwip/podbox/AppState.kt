@@ -394,13 +394,12 @@ class AppState(context: Context) {
                 val result = if (published.isNotEmpty()) {
                     published
                 } else {
-                    transcriptStatus = "Generating captions…"
+                    transcriptStatus = "Generating synced captions with Cloudflare…"
                     val generated = Transcripts.generate(
                         episode = episode,
                         serverBase = store.transcribeEndpoint,
                         apiKey = store.transcribeKey,
                         workDir = java.io.File(appContext.cacheDir, "transcribe"),
-                        onStatus = { status -> transcriptStatus = status },
                     )
                     transcriptStatus = null
                     generated

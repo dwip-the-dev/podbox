@@ -85,7 +85,7 @@ object Net {
     ): Boolean = withContext(Dispatchers.IO) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".part")
-        for (attempt in 0 until 3) {
+        for (attempt in 0 until 5) {
             var conn: HttpURLConnection? = null
             try {
                 var existing = if (attempt == 0) 0L else tmp.length()
@@ -96,7 +96,7 @@ object Net {
                 while (hops <= 5) {
                     conn = (URL(current).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 30_000
-                        readTimeout = 120_000
+                        readTimeout = 180_000
                         instanceFollowRedirects = false
                         setRequestProperty("User-Agent", UA)
                         setRequestProperty("Accept", "audio/*, application/octet-stream, */*")

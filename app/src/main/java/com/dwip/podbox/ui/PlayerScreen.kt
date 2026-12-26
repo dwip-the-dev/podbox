@@ -272,8 +272,7 @@ fun PlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .statusBarsPadding(),
         ) {
             if (episode == null) {
                 Box(Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
@@ -772,7 +771,13 @@ private fun PlayerControls(
                 Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", tint = Color.White, modifier = Modifier.size(34.dp))
             }
             // Play / pause
-            Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.90f),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (ui.isBuffering) {
                     CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp)
                 } else {
@@ -867,7 +872,8 @@ private fun PlayerBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(sheetHeight)
-                // Only swipe up expands; swipe down never drags the player into a black underlay.
+                .navigationBarsPadding()
+                // Swipe up on the bar opens full-screen transcription; no downward player drag.
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { change, dragAmount ->
                         if (dragAmount < -18f && !expanded) {
@@ -943,10 +949,25 @@ private fun FullScreenTranscript(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .background(tint.copy(alpha = 0.98f)),
+            .background(tint.copy(alpha = 0.98f))
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ -> change.consume() }
+            },
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .padding(horizontal = 12.dp)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { change, dragAmount ->
+                        // Swipe down on the transcription bar closes the transcription view.
+                        if (dragAmount > 18f) {
+                            onClose()
+                            change.consume()
+                        }
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TopIcon(Icons.Rounded.KeyboardArrowDown, "Back to player", onClose)
@@ -1137,8 +1158,6 @@ private fun TranscriptSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { PlayerHub.seekTo(p.startMs) }
                                 .padding(vertical = 7.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
@@ -1159,7 +1178,10 @@ private fun TranscriptSheet(
                                     letterSpacing = (-0.3).sp,
                                 ),
                                 color = Color.White.copy(alpha = alpha),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { PlayerHub.seekTo(p.startMs) },
                             )
                         }
                     }
