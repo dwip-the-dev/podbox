@@ -62,6 +62,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    override fun onStop() {
+        super.onStop()
+        // Remember exactly where the episode was so the next launch resumes in place.
+        com.dwip.podbox.play.PlayerHub.saveProgress()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

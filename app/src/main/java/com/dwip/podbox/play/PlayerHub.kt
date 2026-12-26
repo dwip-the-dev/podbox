@@ -143,13 +143,7 @@ object PlayerHub {
         val next = current.copy(
             isPlaying = c.isPlaying,
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
-            positionMs = if (seekPendingUntil > System.currentTimeMillis() &&
-                kotlin.math.abs(c.currentPosition - seekPendingTarget) > 1500L
-            ) {
-                seekPendingTarget
-            } else {
-                c.currentPosition.coerceAtLeast(0L)
-            },
+            positionMs = resolvePosition(c.currentPosition.coerceAtLeast(0L)),
             durationMs = duration,
             error = if (c.playerError != null) current.error else null,
             audioInfo = audioInfo,
@@ -166,9 +160,29 @@ object PlayerHub {
                 onPlayedChanged?.invoke(ep.id, true)
             }
         }
+
+        // Keep the saved position fresh (every 7 s) so the app always resumes where it stopped.
+        val now = System.currentTimeMillis()
+        if (ep != null && next.positionMs > 0 && now - lastPeriodicSave > 7_000L) {
+            lastPeriodicSave = now
+            store?.setProgress(ep.id, next.positionMs)
+        }
+    }
+
+    /** Keeps a just-seeked position on screen until the player reports it back. */
+    private fun resolvePosition(actual: Long): Long {
+        if (seekPendingTarget < 0L) return actual
+        val near = kotlin.math.abs(actual - seekPendingTarget) < 1500L
+        val timedOut = System.currentTimeMillis() - seekPendingSince > 8_000L
+        if (near || timedOut) {
+            seekPendingTarget = -1L
+            return actual
+        }
+        return seekPendingTarget
     }
 
     private var nearEndMarkedId: String? = null
+    private var lastPeriodicSave: Long = 0L
 
     // ------------------------------------------------------------- transport
 
@@ -206,7 +220,10 @@ object PlayerHub {
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
         val resumeAt = store?.progressFor(episode.id) ?: 0L
-        if (resumeAt > 5_000) c.seekTo(resumeAt)
+        if (resumeAt > 5_000) {
+            c.seekTo(resumeAt)
+            pendingSeek(resumeAt)
+        }
         c.play()
         store?.saveLastEpisode(episode)
         push()
@@ -243,10 +260,11 @@ object PlayerHub {
     fun pause() {
         controller?.pause()
         push()
+        saveProgress()
     }
 
-    private var seekPendingUntil: Long = 0L
-    private var seekPendingTarget: Long = 0L
+    private var seekPendingSince: Long = 0L
+    private var seekPendingTarget: Long = -1L
 
     fun seekTo(ms: Long) {
         val c = controller ?: return
@@ -261,16 +279,20 @@ object PlayerHub {
 
     fun seekBy(deltaMs: Long) {
         val c = controller ?: return
-        val base = if (seekPendingUntil > System.currentTimeMillis()) seekPendingTarget else c.currentPosition
+        val base = if (seekPendingTarget >= 0L) seekPendingTarget else c.currentPosition
         val target = (base + deltaMs).coerceAtLeast(0L)
         c.seekTo(target)
         pendingSeek(target)
     }
 
-    /** Shows [target] right away and keeps it until ExoPlayer's own position catches up. */
+    /**
+     * Shows [target] right away and keeps it pinned there until ExoPlayer's own position catches
+     * up (or eight seconds pass), so captions never flick back to the pre-seek position while a
+     * stream buffers.
+     */
     private fun pendingSeek(target: Long) {
         seekPendingTarget = target
-        seekPendingUntil = System.currentTimeMillis() + 600L
+        seekPendingSince = System.currentTimeMillis()
         _ui.value = _ui.value.copy(positionMs = target)
     }
 
@@ -336,6 +358,12 @@ object PlayerHub {
     fun saveProgress() {
         val ep = _ui.value.episode ?: return
         val pos = _ui.value.positionMs
+        val duration = _ui.value.durationMs
+        // A finished episode starts from the top next time; everything else resumes in place.
+        if (duration > 240_000L && pos >= duration - 120_000L) {
+            store?.setProgress(ep.id, 0L)
+            return
+        }
         if (pos > 0) store?.setProgress(ep.id, pos)
     }
 
