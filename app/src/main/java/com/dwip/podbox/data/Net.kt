@@ -125,7 +125,7 @@ object Net {
                 else (existing + c.contentLengthLong).takeIf { it > 0 } ?: -1L
 
                 c.inputStream.use { input ->
-                    tmp.outputStream(appending).use { output ->
+                    java.io.FileOutputStream(tmp, appending).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var written = existing
                         while (true) {
@@ -174,9 +174,10 @@ object Net {
                 setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
             }
             var hops = 0
-            while (conn.responseCode in 300..399 && hops <= 5) {
-                val location = conn.getHeaderField("Location") ?: return@withContext false
-                conn.disconnect()
+            val first = conn ?: return@withContext false
+            while (first.responseCode in 300..399 && hops <= 5) {
+                val location = first.getHeaderField("Location") ?: return@withContext false
+                first.disconnect()
                 conn = (URL(URL(url), location).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 25_000
                     readTimeout = 60_000
@@ -186,12 +187,13 @@ object Net {
                 }
                 hops++
             }
-            if (conn.responseCode !in 200..299) return@withContext false
-            val total = minOf(conn.contentLengthLong.takeIf { it > 0 } ?: maxBytes, maxBytes)
+            val c = conn ?: return@withContext false
+            if (c.responseCode !in 200..299) return@withContext false
+            val total = minOf(c.contentLengthLong.takeIf { it > 0 } ?: maxBytes, maxBytes)
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".part")
             var written = 0L
-            conn.inputStream.use { input ->
+            c.inputStream.use { input ->
                 tmp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (written < maxBytes) {

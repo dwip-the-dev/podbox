@@ -86,7 +86,6 @@ fun LibraryScreen(
                     ProfileAvatar(
                         letter = app.userName,
                         photoPath = app.profileImagePath,
-                        letter = app.userName,
                         modifier = Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable(onClick = onOpenSettings),

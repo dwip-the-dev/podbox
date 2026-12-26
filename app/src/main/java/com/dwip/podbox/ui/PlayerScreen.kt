@@ -1,5 +1,6 @@
 package com.dwip.podbox.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.media.AudioDeviceInfo
@@ -13,7 +14,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -1059,7 +1060,7 @@ private fun QueueSheet(app: AppState, ui: PlayerUi, episode: Episode) {
             color = Color.White.copy(alpha = 0.60f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
         )
-        LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, bottom = 20.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
             items(app.queue, key = { it.id }) { ep ->
                 Row(
                     modifier = Modifier
@@ -1153,8 +1154,7 @@ private fun readAudioDevices(context: Context): List<AudioOutputDevice> {
                 type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ||
                 type == AudioDeviceInfo.TYPE_TELEPHONY
             val isBluetooth = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP_SUPER_WIDE_BAND
+                type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
             val name = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 d.productName?.toString()?.takeIf { it.isNotBlank() }
             } else null

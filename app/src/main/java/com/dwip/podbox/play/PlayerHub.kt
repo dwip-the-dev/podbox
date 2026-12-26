@@ -134,7 +134,7 @@ object PlayerHub {
                 append(if (ch >= 2) "Stereo · " else "Mono · ")
             }
             format?.bitrate?.takeIf { it > 0 }?.let { append("${it / 1000} kbps · ") }
-            (format?.mimeType ?: format?.codecs)?.substringAfter('/')?.uppercase()?.let { append(it) }
+            (format?.sampleMimeType ?: format?.codecs)?.substringAfter('/')?.uppercase()?.let { append(it) }
         }.trimEnd(' ', '·').ifEmpty { "Audio output" }
         val next = current.copy(
             isPlaying = c.isPlaying,
