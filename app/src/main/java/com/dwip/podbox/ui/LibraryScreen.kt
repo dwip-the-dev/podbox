@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -69,6 +70,7 @@ fun LibraryScreen(
     val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
     var pendingDelete by remember { mutableStateOf<Episode?>(null) }
     var bookmarkRevision by remember { mutableStateOf(0) }
+    val bookmarks = remember(bookmarkRevision) { app.allBookmarks() }
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -245,7 +247,6 @@ fun LibraryScreen(
             }
         }
 
-        val bookmarks = remember(bookmarkRevision) { app.allBookmarks() }
         if (bookmarks.isNotEmpty()) {
             item {
                 SectionHeader(
