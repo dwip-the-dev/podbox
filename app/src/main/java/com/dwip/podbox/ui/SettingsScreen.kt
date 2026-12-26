@@ -294,6 +294,31 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsCard(title = "Playback & offline") {
+                var autoDl by remember { mutableStateOf(app.store.autoDownload) }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-download new episodes", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+                        Text("Save up to 3 fresh episodes from your shows for offline listening.", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+                    }
+                    Switch(
+                        checked = autoDl,
+                        onCheckedChange = {
+                            autoDl = it
+                            app.store.autoDownload = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Palette.onPrimary,
+                            checkedTrackColor = Palette.primary,
+                            uncheckedThumbColor = Palette.textDim,
+                            uncheckedTrackColor = Palette.muted,
+                        ),
+                    )
+                }
+            }
+        }
+
+        item {
             SettingsCard(title = "Storage") {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val usedBytes = remember { com.dwip.podbox.data.Downloads.usedBytes(context) }

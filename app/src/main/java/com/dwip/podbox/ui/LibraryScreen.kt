@@ -1,6 +1,7 @@
 package com.dwip.podbox.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +68,7 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
     var pendingDelete by remember { mutableStateOf<Episode?>(null) }
+    var bookmarkRevision by remember { mutableStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -242,7 +245,80 @@ fun LibraryScreen(
             }
         }
 
-        if (app.subscriptions.isEmpty() && app.queue.isEmpty()) {
+        val bookmarks = remember(bookmarkRevision) { app.allBookmarks() }
+        if (bookmarks.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Bookmarks",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            items(bookmarks, key = { "${it.first.id}_${it.second}" }) { (ep, ms) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyClickable(
+                            onClick = {
+                                app.play(ep)
+                                PlayerHub.seekTo(ms)
+                                onOpenPlayer()
+                            },
+                            pressedScale = 0.985f,
+                        )
+                        .padding(horizontal = 20.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Palette.cardHigh)
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(7.dp)),
+                    ) {
+                        if (!ep.podcastArtwork.isNullOrBlank()) {
+                            AsyncImage(ep.podcastArtwork, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(ep.title, style = MaterialTheme.typography.titleMedium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${formatClock(ms)} · ${ep.podcastTitle}", style = MaterialTheme.typography.bodySmall, color = Palette.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(
+                        androidx.compose.material.icons.Icons.Rounded.Close,
+                        contentDescription = "Remove bookmark",
+                        tint = Palette.textFaint,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable { app.removeBookmark(ep.id, ms); bookmarkRevision++ }
+                            .padding(6.dp),
+                    )
+                }
+            }
+        }
+
+        if (app.history.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Recently played",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            items(app.history.take(10), key = { "hist_${it.id}" }) { ep ->
+                EpisodeRow(
+                    episode = ep,
+                    progressMs = app.store.progressFor(ep.id),
+                    onPlay = { app.play(ep); onOpenPlayer() },
+                    onClick = { app.play(ep); onOpenPlayer() },
+                    played = app.played.contains(ep.id),
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
+
+        if (app.subscriptions.isEmpty() && app.queue.isEmpty() && bookmarks.isEmpty() && app.history.isEmpty()) {
             item {
                 EmptyStateCard(
                     title = "Your library is empty",

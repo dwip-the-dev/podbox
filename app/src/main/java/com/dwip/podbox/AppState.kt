@@ -48,6 +48,31 @@ class AppState(context: Context) {
     var settingsRevision by mutableStateOf(0)
         private set
 
+    var history by mutableStateOf(store.history())
+        private set
+
+    /** Sleep timer that pauses when the current episode finishes. */
+    var stopAtEpisodeEnd by mutableStateOf(false)
+        private set
+
+    fun setSleepEndOfEpisode() {
+        PlayerHub.cancelSleepTimer()
+        store.sleepTimerMinutes = 0
+        stopAtEpisodeEnd = true
+    }
+
+    fun clearSleepEndOfEpisode() {
+        stopAtEpisodeEnd = false
+    }
+
+    fun allBookmarks(): List<Pair<Episode, Long>> = store.allBookmarks()
+
+    fun bookmarksFor(episodeId: String): List<Long> = store.bookmarks(episodeId)
+
+    fun removeBookmark(episodeId: String, positionMs: Long) {
+        store.removeBookmark(episodeId, positionMs)
+    }
+
     fun updateProfileImage(uri: android.net.Uri) {
         val target = java.io.File(appContext.filesDir, "profile.jpg")
         runCatching {
@@ -184,7 +209,15 @@ class AppState(context: Context) {
 
     fun start() {
         PlayerHub.init(appContext, store)
-        PlayerHub.onFinished = { playNextFromQueue() }
+        PlayerHub.onFinished = {
+            if (stopAtEpisodeEnd) {
+                stopAtEpisodeEnd = false
+                PlayerHub.pause()
+                PlayerHub.cancelSleepTimer()
+            } else {
+                playNextFromQueue()
+            }
+        }
         restoreLastPlayed()
         refreshSubscriptions()
         if (discover.isEmpty()) loadDiscover()
@@ -220,8 +253,16 @@ class AppState(context: Context) {
                     }
                 }
             }
-            latestEpisodes = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
+            val fresh = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
+            latestEpisodes = fresh
             feedLoading = false
+            if (store.autoDownload) {
+                val cutoff = System.currentTimeMillis() - 7 * 86_400_000L
+                val already = downloads.map { it.id }.toSet()
+                fresh.filter { it.pubDate >= cutoff && it.id !in already && store.progressFor(it.id) == 0L }
+                    .take(3)
+                    .forEach { download(it) }
+            }
         }
     }
 
@@ -384,6 +425,8 @@ class AppState(context: Context) {
     fun play(episode: Episode) {
         PlayerHub.play(episode)
         store.saveLastEpisode(episode)
+        store.recordHistory(episode)
+        history = store.history()
     }
 
     fun download(episode: Episode) {

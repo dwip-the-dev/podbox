@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forward30
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -174,12 +176,15 @@ fun PlayerScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var audioOpen by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
     var sleepRemaining by remember { mutableStateOf(PlayerHub.sleepRemainingMs()) }
+    var bookmarkRevision by remember { mutableStateOf(0) }
 
     BackHandler {
         when {
             menuOpen -> menuOpen = false
             audioOpen -> audioOpen = false
+            showBookmarks -> showBookmarks = false
             showSleepDialog -> showSleepDialog = false
             activeTab != null -> activeTab = null
             else -> onClose()
@@ -225,6 +230,9 @@ fun PlayerScreen(
         derivedStateOf { Transcripts.activeIndex(cues, positionState.value) }
     }
     val activeCue: Cue? = cues.getOrNull(activeCueIndex)
+    val bookmarkCount = remember(episode?.id, bookmarkRevision) {
+        app.bookmarksFor(episode?.id ?: "").size
+    }
 
     // The whole player sheet moves as one surface — backdrop included — so dragging down
     // never leaves a detached blurred background behind.
@@ -338,7 +346,7 @@ fun PlayerScreen(
             PlayerControls(
                 app = app,
                 ui = ui,
-                activeCue = activeCue,
+                sleepActive = sleepRemaining > 0 || app.stopAtEpisodeEnd,
                 onSleep = { showSleepDialog = true },
             )
 
@@ -386,7 +394,8 @@ fun PlayerScreen(
                             onClick = { episode?.let { app.toggleFavourite(it) } },
                         )
                         MenuTopAction(Icons.Rounded.BookmarkAdd, "Bookmark") {
-                            PlayerHub.addBookmark(); menuOpen = false
+                            PlayerHub.addBookmark()
+                            bookmarkRevision++
                         }
                         MenuTopAction(Icons.Rounded.Share, "Share") {
                             val ep = episode ?: return@MenuTopAction
@@ -409,9 +418,25 @@ fun PlayerScreen(
                         val current = speeds.indexOfFirst { abs(it - ui.speed) < 0.01f }.coerceAtLeast(0)
                         PlayerHub.setSpeed(speeds[(current + 1) % speeds.size])
                     }
-                    MenuRow(Icons.Rounded.Bedtime, "Sleep timer", if (sleepRemaining > 0) formatClock(sleepRemaining) else "Off") {
+                    MenuRow(
+                        Icons.Rounded.Bedtime,
+                        "Sleep timer",
+                        when {
+                            app.stopAtEpisodeEnd -> "End of episode"
+                            sleepRemaining > 0 -> formatClock(sleepRemaining)
+                            else -> "Off"
+                        },
+                    ) {
                         menuOpen = false
                         showSleepDialog = true
+                    }
+                    MenuRow(
+                        Icons.Rounded.BookmarkAdd,
+                        "Bookmarks",
+                        "$bookmarkCount saved in this episode",
+                    ) {
+                        menuOpen = false
+                        showBookmarks = true
                     }
                     MenuRow(Icons.Rounded.MenuBook, "Chapters", if (app.chapters.isEmpty()) "No chapter markers" else "${app.chapters.size} chapters") {
                         menuOpen = false
@@ -450,17 +475,32 @@ fun PlayerScreen(
         SleepDialog(
             remainingMs = sleepRemaining,
             activeMinutes = app.store.sleepTimerMinutes,
+            endOfEpisode = app.stopAtEpisodeEnd,
             onPick = { minutes ->
+                app.clearSleepEndOfEpisode()
                 app.store.sleepTimerMinutes = minutes
                 PlayerHub.startSleepTimer(minutes)
+                showSleepDialog = false
+            },
+            onEndOfEpisode = {
+                app.setSleepEndOfEpisode()
                 showSleepDialog = false
             },
             onCancelTimer = {
                 PlayerHub.cancelSleepTimer()
                 app.store.sleepTimerMinutes = 0
+                app.clearSleepEndOfEpisode()
                 showSleepDialog = false
             },
             onDismiss = { showSleepDialog = false },
+        )
+    }
+
+    if (showBookmarks && episode != null) {
+        BookmarksDialog(
+            app = app,
+            episode = episode,
+            onClose = { showBookmarks = false },
         )
     }
 }
@@ -638,7 +678,7 @@ private fun MainBody(
 private fun PlayerControls(
     app: AppState,
     ui: PlayerUi,
-    activeCue: Cue?,
+    sleepActive: Boolean,
     onSleep: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -796,7 +836,7 @@ private fun PlayerControls(
                     Icon(
                         Icons.Rounded.Bedtime,
                         contentDescription = "Sleep timer",
-                        tint = if (ui.sleepEndsAtMs > 0) Palette.primary else Color.White,
+                        tint = if (sleepActive) Palette.primary else Color.White,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -840,8 +880,9 @@ private fun PlayerBottomSheet(
         val cue = app.transcriptCues.getOrNull(activeCueIndex)
         paragraphs.indexOfFirst { p -> cue != null && p.cues.any { it == cue } }
     }
-    LaunchedEffect(activeParagraph, expanded) {
-        if (expanded && activeTab == SheetTab.TRANSCRIPT && activeParagraph >= 0) {
+    var searchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(activeParagraph, expanded, searchQuery) {
+        if (expanded && activeTab == SheetTab.TRANSCRIPT && activeParagraph >= 0 && searchQuery.isBlank()) {
             runCatching {
                 listState.animateScrollToItem((activeParagraph - 1).coerceAtLeast(0), scrollOffset = -80)
             }
@@ -905,6 +946,8 @@ private fun PlayerBottomSheet(
                             episode = episode,
                             listState = listState,
                             activeParagraph = activeParagraph,
+                            searchQuery = searchQuery,
+                            onSearchQuery = { searchQuery = it },
                             onAudioOutput = onAudioOutput,
                         )
                         SheetTab.QUEUE -> QueueSheet(app = app, ui = ui, episode = episode)
@@ -953,6 +996,8 @@ private fun TranscriptSheet(
     episode: Episode,
     listState: androidx.compose.foundation.lazy.LazyListState,
     activeParagraph: Int,
+    searchQuery: String,
+    onSearchQuery: (String) -> Unit,
     onAudioOutput: () -> Unit,
 ) {
     when {
@@ -984,34 +1029,83 @@ private fun TranscriptSheet(
             }
         }
         else -> {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            ) {
-                items(app.transcriptParagraphs.size) { index ->
-                    val p = app.transcriptParagraphs[index]
-                    val distance = abs(index - activeParagraph)
-                    val alpha = when {
-                        index == activeParagraph || activeParagraph < 0 -> 1f
-                        distance == 1 -> 0.74f
-                        distance == 2 -> 0.58f
-                        else -> 0.38f
-                    }
-                    Text(
-                        text = p.text,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = if (index == activeParagraph) 24.sp else 21.sp,
-                            fontWeight = if (index == activeParagraph) FontWeight.ExtraBold else FontWeight.Bold,
-                            letterSpacing = (-0.3).sp,
-                        ),
-                        color = Color.White.copy(alpha = alpha),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { PlayerHub.seekTo(p.startMs) }
-                            .padding(vertical = 7.dp),
+            val matches = remember(searchQuery, app.transcriptParagraphs) {
+                if (searchQuery.isBlank()) app.transcriptParagraphs.indices.toList()
+                else app.transcriptParagraphs.indices.filter {
+                    app.transcriptParagraphs[it].text.contains(searchQuery, ignoreCase = true)
+                }
+            }
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Search, "Search transcript", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQuery,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.primary),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (searchQuery.isEmpty()) {
+                                Text("Search in transcript…", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.42f))
+                            }
+                            inner()
+                        },
                     )
+                    if (searchQuery.isNotBlank()) {
+                        Text("${matches.size}", style = MaterialTheme.typography.labelSmall, color = Palette.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Rounded.Close,
+                            "Clear search",
+                            tint = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.size(18.dp).clickable { onSearchQuery("") },
+                        )
+                    }
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                ) {
+                    if (matches.isEmpty() && searchQuery.isNotBlank()) {
+                        item {
+                            Text("No matches for “$searchQuery”", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.60f))
+                        }
+                    }
+                    items(matches, key = { it }) { index ->
+                        val p = app.transcriptParagraphs[index]
+                        val distance = abs(index - activeParagraph)
+                        val alpha = when {
+                            index == activeParagraph || activeParagraph < 0 -> 1f
+                            distance == 1 -> 0.74f
+                            distance == 2 -> 0.58f
+                            else -> 0.38f
+                        }
+                        Text(
+                            text = p.text,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = if (index == activeParagraph) 24.sp else 21.sp,
+                                fontWeight = if (index == activeParagraph) FontWeight.ExtraBold else FontWeight.Bold,
+                                letterSpacing = (-0.3).sp,
+                            ),
+                            color = Color.White.copy(alpha = alpha),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { PlayerHub.seekTo(p.startMs) }
+                                .padding(vertical = 7.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1415,10 +1509,13 @@ private fun rememberArtworkColors(url: String?): ArtworkColors {
 private fun SleepDialog(
     remainingMs: Long,
     activeMinutes: Int,
+    endOfEpisode: Boolean,
     onPick: (Int) -> Unit,
+    onEndOfEpisode: () -> Unit,
     onCancelTimer: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var custom by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF1C1C1E),
@@ -1426,7 +1523,11 @@ private fun SleepDialog(
         text = {
             Column {
                 Text(
-                    text = if (remainingMs > 0) "Pausing in ${formatClock(remainingMs)}" else "Playback will pause after the timer.",
+                    text = when {
+                        endOfEpisode -> "Playback will pause at the end of this episode."
+                        remainingMs > 0 -> "Pausing in ${formatClock(remainingMs)}"
+                        else -> "Choose when playback should stop."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.68f),
                 )
@@ -1448,11 +1549,107 @@ private fun SleepDialog(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = custom,
+                            onValueChange = { custom = it.filter(Char::isDigit).take(3) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.labelLarge.copy(color = Color.White),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onDone = { custom.toIntOrNull()?.takeIf { it in 1..600 }?.let(onPick) },
+                            ),
+                            decorationBox = { inner ->
+                                if (custom.isEmpty()) Text("Custom minutes (1–600)", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.45f))
+                                inner()
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PillAction("Set") {
+                        custom.toIntOrNull()?.takeIf { it in 1..600 }?.let(onPick)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (endOfEpisode) Palette.primary else Color.White.copy(alpha = 0.10f))
+                        .bouncyClickable(onClick = onEndOfEpisode, pressedScale = 0.97f)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("End of episode", style = MaterialTheme.typography.labelLarge, color = if (endOfEpisode) Color.Black else Color.White)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = Color.White) } },
         dismissButton = {
-            if (remainingMs > 0) TextButton(onClick = onCancelTimer) { Text("Cancel timer", color = Palette.danger) }
+            if (remainingMs > 0 || endOfEpisode) TextButton(onClick = onCancelTimer) { Text("Cancel timer", color = Palette.danger) }
         },
+    )
+}
+
+@Composable
+private fun BookmarksDialog(
+    app: AppState,
+    episode: Episode,
+    onClose: () -> Unit,
+) {
+    var revision by remember { mutableStateOf(0) }
+    val marks = remember(episode.id, revision) { app.bookmarksFor(episode.id) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Color(0xFF1C1C1E),
+        title = { Text("Bookmarks", style = MaterialTheme.typography.titleLarge, color = Color.White) },
+        text = {
+            Column {
+                if (marks.isEmpty()) {
+                    Text("No bookmarks yet. Use “…” → Bookmark to save a moment.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.62f))
+                } else {
+                    marks.forEach { ms ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bouncyClickable(onClick = { PlayerHub.seekTo(ms); onClose() }, pressedScale = 0.98f)
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.BookmarkAdd, null, tint = Palette.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(formatClock(ms), style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Rounded.Close,
+                                "Remove bookmark",
+                                tint = Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clickable { app.removeBookmark(episode.id, ms); revision++ }
+                                    .padding(6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                PlayerHub.addBookmark()
+                revision++
+            }) { Text("Add current moment", color = Palette.primary) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Close", color = Color.White) } },
     )
 }

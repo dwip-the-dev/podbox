@@ -216,16 +216,55 @@ class Store(context: Context) {
         return raw.split(",").mapNotNull { it.trim().toLongOrNull() }.sorted()
     }
 
-    fun addBookmark(episodeId: String, positionMs: Long): List<Long> {
+    fun addBookmark(episodeId: String, positionMs: Long, episode: Episode? = null): List<Long> {
         val next = (bookmarks(episodeId) + positionMs).distinct().sorted()
-        prefs.edit().putString("bookmarks_$episodeId", next.joinToString(",")).apply()
+        val editor = prefs.edit().putString("bookmarks_$episodeId", next.joinToString(","))
+        if (episode != null) editor.putString("bookmark_ep_$episodeId", episode.toJson().toString())
+        editor.apply()
         return next
     }
 
     fun removeBookmark(episodeId: String, positionMs: Long): List<Long> {
         val next = bookmarks(episodeId).filterNot { it == positionMs }
-        prefs.edit().putString("bookmarks_$episodeId", next.joinToString(",")).apply()
+        val editor = prefs.edit().putString("bookmarks_$episodeId", next.joinToString(","))
+        if (next.isEmpty()) editor.remove("bookmark_ep_$episodeId")
+        editor.apply()
         return next
+    }
+
+    /** All bookmarked moments with their episode metadata, newest first. */
+    fun allBookmarks(): List<Pair<Episode, Long>> {
+        val out = mutableListOf<Pair<Episode, Long>>()
+        for (key in prefs.all.keys) {
+            if (!key.startsWith("bookmarks_")) continue
+            val id = key.removePrefix("bookmarks_")
+            val meta = prefs.getString("bookmark_ep_$id", null)
+                ?.let { runCatching { Episode.fromJson(JSONObject(it)) }.getOrNull() }
+                ?: continue
+            for (ms in bookmarks(id)) out += meta to ms
+        }
+        return out.sortedByDescending { it.second }
+    }
+
+    // -------------------------------------------------------------- history & auto-download
+
+    var autoDownload: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DOWNLOAD, false)
+        set(value) { prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD, value).apply() }
+
+    fun history(): List<Episode> {
+        val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { o -> Episode.fromJson(o) } }
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordHistory(episode: Episode) {
+        val next = (listOf(episode) + history()).distinctBy { it.id }.take(30)
+        val arr = JSONArray()
+        next.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
     }
 
     // -------------------------------------------------------------- playback extras
@@ -288,5 +327,7 @@ class Store(context: Context) {
         private const val KEY_TRANSCRIBE_KEY = "transcribe_key"
         private const val KEY_TRANSCRIBE_MODEL = "transcribe_model"
         private const val KEY_PROFILE_IMAGE = "profile_image_path"
+        private const val KEY_AUTO_DOWNLOAD = "auto_download"
+        private const val KEY_HISTORY = "playback_history"
     }
 }

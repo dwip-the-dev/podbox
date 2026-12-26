@@ -278,7 +278,7 @@ object PlayerHub {
 
     fun addBookmark() {
         val ep = _ui.value.episode ?: return
-        store?.addBookmark(ep.id, _ui.value.positionMs)
+        store?.addBookmark(ep.id, _ui.value.positionMs, ep)
     }
 
     fun removeBookmark(positionMs: Long) {
