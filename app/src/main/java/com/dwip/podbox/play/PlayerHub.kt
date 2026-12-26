@@ -143,7 +143,13 @@ object PlayerHub {
         val next = current.copy(
             isPlaying = c.isPlaying,
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
-            positionMs = c.currentPosition.coerceAtLeast(0L),
+            positionMs = if (seekPendingUntil > System.currentTimeMillis() &&
+                kotlin.math.abs(c.currentPosition - seekPendingTarget) > 1500L
+            ) {
+                seekPendingTarget
+            } else {
+                c.currentPosition.coerceAtLeast(0L)
+            },
             durationMs = duration,
             error = if (c.playerError != null) current.error else null,
             audioInfo = audioInfo,
@@ -239,6 +245,9 @@ object PlayerHub {
         push()
     }
 
+    private var seekPendingUntil: Long = 0L
+    private var seekPendingTarget: Long = 0L
+
     fun seekTo(ms: Long) {
         val c = controller ?: return
         val duration = _ui.value.durationMs
@@ -247,13 +256,21 @@ object PlayerHub {
         // nothing, which knocks captions out of sync — skip it.
         if (kotlin.math.abs(target - c.currentPosition) < 400L) return
         c.seekTo(target)
-        _ui.value = _ui.value.copy(positionMs = target)
+        pendingSeek(target)
     }
 
     fun seekBy(deltaMs: Long) {
         val c = controller ?: return
-        val target = (c.currentPosition + deltaMs).coerceAtLeast(0L)
+        val base = if (seekPendingUntil > System.currentTimeMillis()) seekPendingTarget else c.currentPosition
+        val target = (base + deltaMs).coerceAtLeast(0L)
         c.seekTo(target)
+        pendingSeek(target)
+    }
+
+    /** Shows [target] right away and keeps it until ExoPlayer's own position catches up. */
+    private fun pendingSeek(target: Long) {
+        seekPendingTarget = target
+        seekPendingUntil = System.currentTimeMillis() + 600L
         _ui.value = _ui.value.copy(positionMs = target)
     }
 

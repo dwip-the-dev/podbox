@@ -218,12 +218,9 @@ fun PlayerScreen(
     }
 
     val cues = app.transcriptCues
-    val positionState = remember { mutableStateOf(0L) }
-    positionState.value = ui.positionMs
-    val activeCueIndex by remember(cues) {
-        derivedStateOf { Transcripts.activeIndex(cues, positionState.value) }
-    }
-    val activeCue: Cue? = cues.getOrNull(activeCueIndex)
+    // Always resolved straight from the current playhead, so a seek can never leave stale
+    // captions on screen.
+    val activeCue: Cue? = cues.getOrNull(Transcripts.activeIndex(cues, ui.positionMs))
     val bookmarkCount = remember(episode?.id, bookmarkRevision) {
         app.bookmarksFor(episode?.id ?: "").size
     }
@@ -694,9 +691,9 @@ private fun MainBody(
 // ------------------------------------------------------------------ ambient mode
 
 /**
- * Distraction-free mode: small artwork near the top, and the sentence being spoken in a box
- * right under it using the same caption look as the overlay. No controls at all — double-tap
- * the artwork (or press back) to leave.
+ * Distraction-free mode: the artwork fills the top 40% of the screen and the transcript (same
+ * line-by-line style as the normal transcript sheet, auto-centred on the spoken line) fills the
+ * lower 60%. No controls — double-tap the artwork or press back to leave.
  */
 @Composable
 private fun AmbientBody(
@@ -706,99 +703,133 @@ private fun AmbientBody(
     activeCue: Cue?,
     onExit: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(26.dp))
-        Box(
-            modifier = Modifier
-                .size(128.dp)
-                .shadow(16.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1C1C1E))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { onExit() })
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { change, _ -> change.consume() }
-                },
-        ) {
-            if (!episode.podcastArtwork.isNullOrBlank()) {
-                AsyncImage(
-                    model = episode.podcastArtwork,
-                    contentDescription = episode.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+    val paragraphs = app.transcriptParagraphs
+    val activeParagraph = remember(paragraphs, ui.positionMs) {
+        val byTime = paragraphs.indexOfLast { it.startMs <= ui.positionMs }
+        if (byTime >= 0) byTime else -1
+    }
+    val listState = rememberLazyListState()
+    val lastLineTap = remember { mutableStateOf(0L) }
+    LaunchedEffect(activeParagraph) {
+        val justTapped = System.currentTimeMillis() - lastLineTap.value < 2500L
+        if (activeParagraph >= 0 && !justTapped && !listState.isScrollInProgress) {
+            runCatching { centerItem(listState, activeParagraph) }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = episode.podcastTitle,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-            color = Color.White.copy(alpha = 0.55f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(18.dp))
+    }
 
-        // The sentence box: same style as the caption that sits on the artwork.
+    Column(Modifier.fillMaxSize()) {
+        // Artwork — top 40% of the screen.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color.Black.copy(alpha = 0.42f))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-                .padding(horizontal = 16.dp, vertical = 22.dp),
+                .weight(0.4f)
+                .statusBarsPadding()
+                .padding(horizontal = 26.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (activeCue != null) {
-                AnimatedContent(
-                    targetState = activeCue.text,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                    label = "ambientCue",
-                ) { line ->
-                    Text(
-                        text = line,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.72f))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+                    .shadow(18.dp, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1C1C1E))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { onExit() })
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ -> change.consume() }
+                    },
+            ) {
+                if (!episode.podcastArtwork.isNullOrBlank()) {
+                    AsyncImage(
+                        model = episode.podcastArtwork,
+                        contentDescription = episode.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-            } else {
-                Text(
-                    text = if (app.transcriptLoading) {
-                        app.transcriptStatus ?: "Transcribing on device…"
-                    } else {
-                        if (app.captionsEnabled) "No captions yet — tap the artwork twice to go back"
-                        else "Captions are off — tap the artwork twice to go back"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.55f),
-                    textAlign = TextAlign.Center,
-                )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "Double-tap the artwork to exit",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.32f),
-        )
-        Spacer(Modifier.height(16.dp))
+
+        // Transcript — bottom 60%, same look as the transcript sheet.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(0.6f)
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(Color.Black.copy(alpha = 0.34f))
+                .padding(top = 10.dp),
+        ) {
+            when {
+                paragraphs.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = when {
+                                app.transcriptLoading -> app.transcriptStatus ?: "Transcribing on device…"
+                                !app.captionsEnabled -> "Captions are off — double-tap the artwork to go back"
+                                else -> app.transcriptMessage ?: "No captions yet — double-tap the artwork to go back"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.62f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 28.dp),
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    ) {
+                        items(paragraphs.size, key = { it }) { index ->
+                            val p = paragraphs[index]
+                            val isActive = index == activeParagraph
+                            val distance = abs(index - activeParagraph)
+                            val alpha = when {
+                                isActive || activeParagraph < 0 -> 1f
+                                distance == 1 -> 0.62f
+                                else -> 0.42f
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                if (isActive) {
+                                    Box(
+                                        Modifier
+                                            .padding(top = 6.dp, end = 10.dp)
+                                            .size(3.dp, 22.dp)
+                                            .clip(CircleShape)
+                                            .background(Palette.primary),
+                                    )
+                                }
+                                Text(
+                                    text = p.text,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = if (isActive) 23.sp else 21.sp,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                        letterSpacing = (-0.3).sp,
+                                    ),
+                                    color = Color.White.copy(alpha = alpha),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            lastLineTap.value = System.currentTimeMillis()
+                                            PlayerHub.seekTo(p.startMs)
+                                        },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
