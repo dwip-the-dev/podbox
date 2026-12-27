@@ -62,6 +62,7 @@ object Downloads {
         notifyProgress(appContext, episode, 0f)
 
         jobs[episode.id] = scope.launch {
+            val myJob = coroutineContext[Job]
             update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
             val target = fileFor(appContext, episode.id)
             var lastShown = -1
@@ -82,7 +83,9 @@ object Downloads {
                 if (target.exists()) target.delete()
                 notifyFailed(appContext, episode)
             }
-            synchronized(jobs) { if (jobs[episode.id] == this@launch) jobs.remove(episode.id) }
+            synchronized(jobs) {
+                if (jobs[episode.id] === myJob) jobs.remove(episode.id)
+            }
         }
     }
 

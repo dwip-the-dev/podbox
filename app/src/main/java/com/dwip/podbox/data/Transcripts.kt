@@ -257,18 +257,22 @@ object Transcripts {
         fun le32(offset: Int, value: Long) {
             for (i in 0..3) header[offset + i] = ((value shr (8 * i)) and 0xFF).toByte()
         }
+        fun le16(offset: Int, value: Int) {
+            header[offset] = (value and 0xFF).toByte()
+            header[offset + 1] = ((value shr 8) and 0xFF).toByte()
+        }
         ascii(0, "RIFF")
         le32(4, 36L + dataBytes)
         ascii(8, "WAVE")
         ascii(12, "fmt ")
-        le32(16, 16L)
-        le32(20, 1L)
-        le32(24, 1L)
-        le32(28, AudioDecoder.TARGET_RATE.toLong())
-        le32(32, AudioDecoder.TARGET_RATE.toLong() * 2)
-        le32(34, 2L)
-        le32(36, 16L)
-        ascii(40, "data")
+        le32(16, 16L)      // fmt chunk size
+        le16(20, 1)        // PCM
+        le16(22, 1)        // mono
+        le32(24, AudioDecoder.TARGET_RATE.toLong())
+        le32(28, AudioDecoder.TARGET_RATE.toLong() * 2) // byte rate
+        le16(32, 2)        // block align
+        le16(34, 16)       // bits per sample
+        ascii(36, "data")
         le32(40, dataBytes.toLong())
         target.outputStream().use { out ->
             out.write(header)
