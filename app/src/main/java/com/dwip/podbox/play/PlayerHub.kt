@@ -153,7 +153,7 @@ object PlayerHub {
         // Mark the episode completed once it reaches the last 2 minutes, so a stray tail
         // (credits, a skipped outro) never leaves it sitting in "in progress".
         val ep = current.episode
-        if (ep != null && duration > 240_000L && next.positionMs >= duration - 120_000L) {
+        if (ep != null && ep.id != endedEpisodeId && duration > 240_000L && next.positionMs >= duration - 120_000L) {
             if (nearEndMarkedId != ep.id) {
                 nearEndMarkedId = ep.id
                 store?.setPlayed(ep.id, true)
@@ -163,7 +163,7 @@ object PlayerHub {
 
         // Keep the saved position fresh (every 7 s) so the app always resumes where it stopped.
         val now = System.currentTimeMillis()
-        if (ep != null && next.positionMs > 0 && now - lastPeriodicSave > 7_000L) {
+        if (ep != null && ep.id != endedEpisodeId && next.positionMs > 0 && now - lastPeriodicSave > 7_000L) {
             lastPeriodicSave = now
             store?.setProgress(ep.id, next.positionMs)
         }
@@ -182,13 +182,21 @@ object PlayerHub {
     }
 
     private var nearEndMarkedId: String? = null
+    private var endedEpisodeId: String? = null
     private var lastPeriodicSave: Long = 0L
+
+    private fun clearPendingSeek() {
+        seekPendingTarget = -1L
+        seekPendingSince = 0L
+    }
 
     // ------------------------------------------------------------- transport
 
     /** Puts an episode back on the mini player without starting playback. */
     fun restore(episode: Episode, positionMs: Long) {
         if (_ui.value.episode != null) return
+        clearPendingSeek()
+        endedEpisodeId = null
         _ui.value = _ui.value.copy(
             episode = episode,
             positionMs = positionMs,
@@ -200,11 +208,13 @@ object PlayerHub {
     fun play(episode: Episode) {
         val c = controller ?: return
         val previous = _ui.value.episode
-        if (previous?.id == episode.id && c.mediaItemCount > 0) {
+        if (previous?.id == episode.id && c.mediaItemCount > 0 && endedEpisodeId != episode.id) {
             toggle()
             return
         }
         saveProgress()
+        clearPendingSeek()
+        endedEpisodeId = null
         nearEndMarkedId = null
         _ui.value = _ui.value.copy(
             episode = episode,
@@ -232,6 +242,8 @@ object PlayerHub {
     fun retry() {
         val c = controller ?: return
         val ep = _ui.value.episode ?: return
+        clearPendingSeek()
+        endedEpisodeId = null
         _ui.value = _ui.value.copy(error = null, isBuffering = true)
         val local = appContext?.let { ctx ->
             Downloads.fileFor(ctx, ep.id).takeIf { it.exists() && it.length() > 1024 }
@@ -351,6 +363,8 @@ object PlayerHub {
     fun stop() {
         controller?.stop()
         saveProgress()
+        clearPendingSeek()
+        endedEpisodeId = null
         controller?.clearMediaItems()
         _ui.value = _ui.value.copy(episode = null, isPlaying = false, positionMs = 0L, durationMs = 0L)
     }
@@ -360,7 +374,7 @@ object PlayerHub {
         val pos = _ui.value.positionMs
         val duration = _ui.value.durationMs
         // A finished episode starts from the top next time; everything else resumes in place.
-        if (duration > 240_000L && pos >= duration - 120_000L) {
+        if (ep.id == endedEpisodeId || (duration > 240_000L && pos >= duration - 120_000L)) {
             store?.setProgress(ep.id, 0L)
             return
         }
@@ -369,6 +383,8 @@ object PlayerHub {
 
     private fun onEpisodeEnded() {
         val ep = _ui.value.episode ?: return
+        endedEpisodeId = ep.id
+        clearPendingSeek()
         store?.setProgress(ep.id, 0L)
         store?.setPlayed(ep.id, true)
         onPlayedChanged?.invoke(ep.id, true)
@@ -377,10 +393,18 @@ object PlayerHub {
     // ------------------------------------------------------------- sleep timer
 
     private var volumeBeforeSleep = 1f
+    private var fadingForSleep = false
 
     fun startSleepTimer(minutes: Int) {
         sleepJob?.cancel()
-        volumeBeforeSleep = controller?.volume ?: 1f
+        // Never sample the volume while a fade is in progress — that would treat the faded value
+        // as the user's volume and leave the player quiet forever after the timer ends.
+        if (fadingForSleep) {
+            fadingForSleep = false
+            runCatching { controller?.volume = volumeBeforeSleep }
+        } else {
+            volumeBeforeSleep = controller?.volume ?: 1f
+        }
         if (minutes <= 0) {
             sleepJob = null
             _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
@@ -399,6 +423,7 @@ object PlayerHub {
     private suspend fun fadeOutAndPause() {
         val c = controller ?: return
         if (!c.isPlaying) return
+        fadingForSleep = true
         // Gentle fade before pausing so it does not jolt the listener awake.
         val steps = 20
         for (step in steps downTo 1) {
@@ -407,12 +432,14 @@ object PlayerHub {
         }
         c.pause()
         runCatching { c.volume = volumeBeforeSleep }
+        fadingForSleep = false
         saveProgress()
     }
 
     fun cancelSleepTimer() {
         sleepJob?.cancel()
         sleepJob = null
+        fadingForSleep = false
         runCatching { controller?.volume = volumeBeforeSleep }
         _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
     }

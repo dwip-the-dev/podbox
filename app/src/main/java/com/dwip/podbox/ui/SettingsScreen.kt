@@ -44,14 +44,14 @@ fun SettingsScreen(
     app: AppState,
     onBack: () -> Unit,
 ) {
-    var endpoint by remember { mutableStateOf(app.store.transcribeEndpoint ?: "") }
-    var captions by remember { mutableStateOf(app.captionsEnabled) }
-    var name by remember { mutableStateOf(app.userName) }
+    var endpoint by remember(app.settingsRevision) { mutableStateOf(app.store.transcribeEndpoint ?: "") }
+    var captions by remember(app.settingsRevision) { mutableStateOf(app.captionsEnabled) }
+    var name by remember(app.settingsRevision) { mutableStateOf(app.userName) }
     var nameSaved by remember { mutableStateOf(false) }
     var endpointSaved by remember { mutableStateOf(false) }
     var keySaved by remember { mutableStateOf(false) }
-    var groqKey by remember { mutableStateOf(app.store.transcribeKey ?: "") }
-    var skipSilence by remember { mutableStateOf(app.store.skipSilence) }
+    var groqKey by remember(app.settingsRevision) { mutableStateOf(app.store.transcribeKey ?: "") }
+    var skipSilence by remember(app.settingsRevision) { mutableStateOf(app.store.skipSilence) }
     var confirmClear by remember { mutableStateOf(false) }
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -204,7 +204,7 @@ fun SettingsScreen(
                         Text("Auto-generate captions", style = MaterialTheme.typography.titleMedium, color = Palette.text)
                         Text("Use Cloudflare / Groq when a feed has no transcript.", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
                     }
-                    var autoGen by remember { mutableStateOf(app.store.captionsAutoGenerate) }
+                    var autoGen by remember(app.settingsRevision) { mutableStateOf(app.store.captionsAutoGenerate) }
                     Switch(
                         checked = autoGen,
                         onCheckedChange = {
@@ -234,7 +234,7 @@ fun SettingsScreen(
                             color = Palette.textDim,
                         )
                     }
-                    var onDevice by remember { mutableStateOf(app.store.onDeviceCaptions) }
+                    var onDevice by remember(app.settingsRevision) { mutableStateOf(app.store.onDeviceCaptions) }
                     Switch(
                         checked = onDevice,
                         onCheckedChange = {
@@ -380,7 +380,7 @@ fun SettingsScreen(
 
         item {
             SettingsCard(title = "Playback & offline") {
-                var autoDl by remember { mutableStateOf(app.store.autoDownload) }
+                var autoDl by remember(app.settingsRevision) { mutableStateOf(app.store.autoDownload) }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Auto-download new episodes", style = MaterialTheme.typography.titleMedium, color = Palette.text)

@@ -464,7 +464,9 @@ class AppState(context: Context) {
                         onDeviceCues = Whisper.transcribeUrl(
                             context = appContext,
                             audioUrl = episode.audioUrl,
-                            onStatus = { msg -> transcriptStatus = msg },
+                            onStatus = { msg ->
+                                scope.launch(Dispatchers.Main) { transcriptStatus = msg }
+                            },
                             onPartial = { partial ->
                                 // Show captions as each 5-minute block finishes.
                                 if (partial.isNotEmpty() && transcriptEpisode?.id == episode.id) {
@@ -535,11 +537,12 @@ class AppState(context: Context) {
     }
 
     fun download(episode: Episode) {
-        com.dwip.podbox.data.Downloads.start(appContext, episode, onDone = {
-            val existing = downloads.firstOrNull { it.id == episode.id }
-            if (existing == null) {
-                downloads = downloads + episode
-                store.saveDownloads(downloads)
+        com.dwip.podbox.data.Downloads.start(appContext, episode, onDone = { done ->
+            scope.launch(Dispatchers.Main) {
+                if (downloads.none { it.id == done.id }) {
+                    downloads = downloads + done
+                    store.saveDownloads(downloads)
+                }
             }
         })
     }
@@ -628,8 +631,22 @@ class AppState(context: Context) {
     /** Wipes preferences, downloaded audio and in-memory state, returning to onboarding. */
     fun clearAllData() {
         com.dwip.podbox.data.Downloads.directory(appContext).listFiles()?.forEach { it.delete() }
+        java.io.File(appContext.filesDir, "captions").listFiles()?.forEach { it.delete() }
+        java.io.File(appContext.filesDir, "captions").delete()
+        java.io.File(appContext.filesDir, "profile.jpg").delete()
         store.clearAll()
+        transcriptJob?.cancel()
         PlayerHub.stop()
+        transcriptCache.clear()
+        feedCache.clear()
+        transcriptCues = emptyList()
+        transcriptParagraphs = emptyList()
+        transcriptEpisode = null
+        transcriptStatus = null
+        transcriptMessage = null
+        discover = emptyMap()
+        detailEpisodes = emptyList()
+        captionsEnabled = store.captionsEnabled
         subscriptions = emptyList()
         latestEpisodes = emptyList()
         queue = emptyList()

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -35,7 +36,7 @@ object Downloads {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val states: StateFlow<Map<String, DownloadState>> = _states
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = java.util.Collections.synchronizedMap(mutableMapOf<String, Job>())
     private var appContext: Context? = null
 
     fun directory(context: Context): File = File(context.filesDir, "audio").apply { mkdirs() }
@@ -81,14 +82,17 @@ object Downloads {
                 if (target.exists()) target.delete()
                 notifyFailed(appContext, episode)
             }
-            jobs.remove(episode.id)
+            synchronized(jobs) { if (jobs[episode.id] == this@launch) jobs.remove(episode.id) }
         }
     }
 
     fun cancel(episodeId: String) {
         jobs[episodeId]?.cancel()
         jobs.remove(episodeId)
-        appContext?.let { clearNotification(it, episodeId) }
+        appContext?.let {
+            File(it.filesDir, "audio/${episodeId.hashCode()}.bin.part").delete()
+            clearNotification(it, episodeId)
+        }
         update(episodeId) { it.copy(status = DownloadStatus.FAILED, progress = 0f) }
     }
 
@@ -96,13 +100,16 @@ object Downloads {
         cancel(episodeId)
         val file = fileFor(context, episodeId)
         if (file.exists()) file.delete()
+        File(file.parentFile, file.name + ".part").delete()
         clearNotification(context, episodeId)
         _states.value = _states.value - episodeId
     }
 
     private fun update(episodeId: String, transform: (DownloadState) -> DownloadState) {
-        val current = _states.value[episodeId] ?: DownloadState(episodeId)
-        _states.value = _states.value + (episodeId to transform(current))
+        _states.update { current ->
+            val state = current[episodeId] ?: DownloadState(episodeId)
+            current + (episodeId to transform(state))
+        }
     }
 
     /** Total bytes currently held on disk. */

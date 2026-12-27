@@ -328,14 +328,20 @@ class Store(context: Context) {
     /** Everything the app remembers (shows, progress, queue, settings…) as one JSON document. */
     fun exportAll(): String {
         val data = JSONObject()
+        // Values carry their original type: org.json collapses large numbers into Int/Double on
+        // Android, which used to corrupt progress (Long) and playback speed (Float) on restore.
         for ((key, value) in prefs.all) {
-            when (value) {
-                is Boolean -> data.put(key, value)
-                is Int -> data.put(key, value)
-                is Long -> data.put(key, value)
-                is Float -> data.put(key, value.toDouble())
-                is String -> data.put(key, value)
-            }
+            data.put(
+                key,
+                when (value) {
+                    is Boolean -> "b:$value"
+                    is Int -> "i:$value"
+                    is Long -> "l:$value"
+                    is Float -> "f:$value"
+                    is String -> "s:$value"
+                    else -> continue
+                },
+            )
         }
         return JSONObject()
             .put("app", "podbox")
@@ -345,26 +351,28 @@ class Store(context: Context) {
             .toString(2)
     }
 
-    /** Restores a document produced by [exportAll]. Returns true when it parsed. */
-    fun importAll(json: String): Boolean = runCatching {
-        val root = JSONObject(json)
-        val data = root.optJSONObject("data") ?: root
+    /** Restores a document produced by [exportAll]. Returns false for anything else. */
+    fun importAll(json: String): Boolean {
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return false
+        if (root.optString("app") != "podbox") return false
+        val data = root.optJSONObject("data") ?: return false
+        if (data.length() == 0) return false
         val editor = prefs.edit()
         editor.clear()
         for (key in data.keys()) {
-            when (val v = data.get(key)) {
-                is Boolean -> editor.putBoolean(key, v)
-                is Int -> editor.putInt(key, v)
-                is Long -> editor.putLong(key, v)
-                is Double -> {
-                    val asLong = v.toLong()
-                    if (asLong.toDouble() == v) editor.putLong(key, asLong) else editor.putFloat(key, v.toFloat())
-                }
-                is String -> editor.putString(key, v)
+            val raw = data.optString(key)
+            val ok = when {
+                raw.startsWith("b:") -> runCatching { editor.putBoolean(key, raw.substring(2).toBooleanStrict()) }.isSuccess
+                raw.startsWith("i:") -> runCatching { editor.putInt(key, raw.substring(2).toInt()) }.isSuccess
+                raw.startsWith("l:") -> runCatching { editor.putLong(key, raw.substring(2).toLong()) }.isSuccess
+                raw.startsWith("f:") -> runCatching { editor.putFloat(key, raw.substring(2).toFloat()) }.isSuccess
+                raw.startsWith("s:") -> runCatching { editor.putString(key, raw.substring(2)) }.isSuccess
+                else -> false
             }
+            if (!ok) return false
         }
-        editor.commit()
-    }.getOrDefault(false)
+        return editor.commit()
+    }
 
     companion object {
         private const val KEY_PLAYED = "played"

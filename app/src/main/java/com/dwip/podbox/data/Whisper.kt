@@ -1,6 +1,7 @@
 package com.dwip.podbox.data
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -90,6 +91,12 @@ object Whisper {
         onStatus: (String) -> Unit = {},
         onPartial: (suspend (List<Cue>) -> Unit)? = null,
     ): List<Cue> = withContext(Dispatchers.IO) {
+        // If another episode is still being transcribed, wait briefly instead of silently
+        // returning an empty transcript that looks like a failure.
+        val waitUntil = System.currentTimeMillis() + 10_000L
+        while (busy.get() && currentCoroutineContext().isActive && System.currentTimeMillis() < waitUntil) {
+            kotlinx.coroutines.delay(100)
+        }
         if (!busy.compareAndSet(false, true)) return@withContext emptyList()
         try {
             val h = openHandle(context)
@@ -134,15 +141,17 @@ object Whisper {
                     }
                 },
             )
-            if (!decoded && cues.isEmpty()) {
-                if (!ctx.isActive) return@withContext emptyList()
-                onStatus("Could not decode this episode's audio")
+            if (!decoded) {
+                // A partial decode must never be cached as a complete transcript.
+                onStatus("Audio decode stopped early — no captions saved")
                 return@withContext emptyList()
             }
             onStatus("On-device captions ready")
             return@withContext cues
                 .filter { it.text.isNotBlank() }
                 .sortedBy { it.startMs }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         } finally {

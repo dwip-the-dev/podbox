@@ -188,7 +188,7 @@ fun LibraryScreen(
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            items(app.downloads, key = { it.id }) { ep ->
+            items(app.downloads, key = { "dl_${it.id}" }) { ep ->
                 EpisodeRow(
                     episode = ep,
                     progressMs = app.store.progressFor(ep.id),
@@ -234,7 +234,7 @@ fun LibraryScreen(
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            items(app.queue, key = { it.id }) { ep ->
+            items(app.queue, key = { "q_${it.id}" }) { ep ->
                 EpisodeRow(
                     episode = ep,
                     progressMs = 0L,

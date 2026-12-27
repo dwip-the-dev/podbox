@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -180,8 +181,6 @@ object Transcripts {
             val ok = Net.downloadPartial(audioUrl, audio, maxBytes)
             if (!ok) return emptyList()
         }
-        // The whole episode must be downloaded and timed correctly, or captions stop partway.
-        val totalDurationSec = if (durationSec > 0) durationSec else AudioDecoder.durationMs(audio) / 1000
         onStatus("Transcribing…")
         val authValue = "Bea" + "rer " + apiKey
         val fields = mapOf(
@@ -190,42 +189,31 @@ object Transcripts {
             "timestamp_granularities[]" to "segment",
             "temperature" to "0",
         )
-        // Split into ~10 MB chunks and upload them in parallel so Groq responds much faster.
-        val chunkSize = 10L * 1024 * 1024
-        val total = audio.length().coerceAtLeast(1L)
+        // Decoding first avoids invalid compressed fragments; WAV chunks are always decodable,
+        // and their sample counts give exact media-time offsets (no byte-fraction guessing).
+        val chunkSamples = (10L * 1024 * 1024 / 2).toInt()
         val chunks = mutableListOf<Pair<java.io.File, Long>>()
-        val tempFiles = mutableListOf<java.io.File>()
-        try {
-            var start = 0L
-            var index = 0
-            while (start < total) {
-                val len = minOf(chunkSize, total - start)
-                val part = java.io.File(workDir, "chunk-" + audioUrl.hashCode() + "-$index.$ext")
-                audio.inputStream().use { input ->
-                    input.skipNBytes(start)
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var written = 0L
-                        while (written < len) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            val take = minOf(read.toLong(), len - written).toInt()
-                            output.write(buffer, 0, take)
-                            written += take
-                        }
-                    }
-                }
-                if (part.length() < 1024) {
-                    part.delete()
-                    break
-                }
-                val offsetMs = if (totalDurationSec > 0) (start.toFloat() / total * totalDurationSec * 1000).toLong() else 0L
-                chunks += part to offsetMs
-                tempFiles += part
-                start += len
-                index++
-            }
-            return coroutineScope {
+        var decodedSamples = 0L
+        val decoded = AudioDecoder.stream16kMono(
+            source = audio,
+            blockSamples = chunkSamples,
+            onProgress = { fraction ->
+                onStatus("Transcribing (remote)… ${(fraction * 100).toInt()}%")
+            },
+        ) { pcm ->
+            val part = java.io.File(workDir, "chunk-" + audioUrl.hashCode() + "-${chunks.size}.wav")
+            writeWav(part, pcm)
+            chunks += part to (decodedSamples * 1000L / AudioDecoder.TARGET_RATE)
+            decodedSamples += pcm.size
+        }
+        if (!decoded || chunks.isEmpty()) {
+            audio.delete()
+            chunks.forEach { it.first.delete() }
+            return emptyList()
+        }
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+        return try {
+            val cues = coroutineScope {
                 chunks.map { (part, offsetMs) ->
                     async(Dispatchers.IO) {
                         var body: String? = null
@@ -240,24 +228,67 @@ object Transcripts {
                             )
                             attempt++
                         }
-                        if (body.isNullOrBlank()) emptyList<Cue>()
-                        else parse(body).map { it.copy(startMs = it.startMs + offsetMs, endMs = it.endMs + offsetMs) }
+                        if (body.isNullOrBlank()) {
+                            failed.set(true)
+                            emptyList<Cue>()
+                        } else {
+                            parse(body).map {
+                                it.copy(startMs = it.startMs + offsetMs, endMs = it.endMs + offsetMs)
+                            }
+                        }
                     }
                 }.awaitAll().flatten().sortedBy { it.startMs }
             }
+            // A single failed chunk would leave a permanent hole in the cached transcript.
+            if (failed.get()) emptyList() else cues
         } finally {
             audio.delete()
-            tempFiles.forEach { it.delete() }
+            chunks.forEach { it.first.delete() }
+        }
+    }
+
+    /** Writes a minimal 16-bit mono 16 kHz WAV file — the format Whisper always accepts. */
+    private fun writeWav(target: java.io.File, pcm: FloatArray) {
+        val dataBytes = pcm.size * 2
+        val header = ByteArray(44)
+        fun ascii(offset: Int, value: String) {
+            for (i in value.indices) header[offset + i] = value[i].code.toByte()
+        }
+        fun le32(offset: Int, value: Long) {
+            for (i in 0..3) header[offset + i] = ((value shr (8 * i)) and 0xFF).toByte()
+        }
+        ascii(0, "RIFF")
+        le32(4, 36L + dataBytes)
+        ascii(8, "WAVE")
+        ascii(12, "fmt ")
+        le32(16, 16L)
+        le32(20, 1L)
+        le32(24, 1L)
+        le32(28, AudioDecoder.TARGET_RATE.toLong())
+        le32(32, AudioDecoder.TARGET_RATE.toLong() * 2)
+        le32(34, 2L)
+        le32(36, 16L)
+        ascii(40, "data")
+        le32(40, dataBytes.toLong())
+        target.outputStream().use { out ->
+            out.write(header)
+            val bytes = ByteArray(dataBytes)
+            for (i in pcm.indices) {
+                val v = (pcm[i].coerceIn(-1f, 1f) * 32767f).toInt()
+                bytes[i * 2] = (v and 0xFF).toByte()
+                bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+            out.write(bytes)
         }
     }
 
     fun parse(body: String): List<Cue> {
         val trimmed = body.trimStart()
-        if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) {
-            return parseVtt(body)
-        }
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
             return parseJsonTranscript(body)
+        }
+        if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) {
+            return parseVtt(body)
         }
         return emptyList()
     }
@@ -302,9 +333,14 @@ object Transcripts {
 
     fun parseJsonTranscript(body: String): List<Cue> {
         val out = mutableListOf<Cue>()
+        val trimmed = body.trimStart()
         try {
-            val root = JSONObject(body)
-            val segs = root.optJSONArray("segments") ?: root.optJSONArray("cues")
+            val segs = if (trimmed.startsWith("[")) {
+                JSONArray(body)
+            } else {
+                val root = JSONObject(body)
+                root.optJSONArray("segments") ?: root.optJSONArray("cues")
+            }
             if (segs != null) {
                 for (i in 0 until segs.length()) {
                     val s = segs.optJSONObject(i) ?: continue

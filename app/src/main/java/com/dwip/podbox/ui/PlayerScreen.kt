@@ -855,7 +855,7 @@ private fun PlayerControls(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(30.dp)
-                .pointerInput(Unit) {
+                .pointerInput(duration) {
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             dragValue = (offset.x / size.width).coerceIn(0f, 1f)
@@ -872,7 +872,7 @@ private fun PlayerControls(
                         onDragCancel = { dragging = false },
                     )
                 }
-                .pointerInput(Unit) {
+                .pointerInput(duration) {
                     detectTapGestures(onTap = { offset ->
                         PlayerHub.seekTo(((offset.x / size.width).coerceIn(0f, 1f) * duration).toLong())
                     })

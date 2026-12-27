@@ -1,6 +1,9 @@
 package com.dwip.podbox.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -129,6 +132,7 @@ object Net {
                         val buffer = ByteArray(64 * 1024)
                         var written = existing
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -197,6 +201,7 @@ object Net {
                 tmp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (written < maxBytes) {
+                        if (!currentCoroutineContext().isActive) return@withContext false
                         val read = input.read(buffer)
                         if (read <= 0) break
                         val take = minOf(read.toLong(), maxBytes - written).toInt()
