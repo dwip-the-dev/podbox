@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,7 +117,7 @@ fun SettingsScreen(
                         tint = Palette.text,
                     )
                 }
-                ProfileAvatar(letter = name, photoPath = app.profileImagePath, size = 30)
+                ProfileAvatar(letter = name.ifBlank { "L" }, photoPath = app.profileImagePath, size = 30)
                 Spacer(Modifier.size(10.dp))
                 Text(
                     text = "Profile & Settings",
@@ -129,7 +130,7 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "Your profile") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProfileAvatar(letter = name, photoPath = app.profileImagePath, size = 56)
+                    ProfileAvatar(letter = name.ifBlank { "L" }, photoPath = app.profileImagePath, size = 56)
                     Spacer(Modifier.size(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Profile photo", style = MaterialTheme.typography.titleMedium, color = Palette.text)
@@ -591,6 +592,8 @@ private fun PillButton(text: String, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = Palette.onPrimary,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

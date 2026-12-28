@@ -95,6 +95,7 @@ object PlayerHub {
                                     isBuffering = false,
                                     error = error.localizedMessage ?: "Couldn't play this episode",
                                 )
+                                saveProgress()
                                 push()
                             }
                         })
@@ -198,6 +199,8 @@ object PlayerHub {
         if (_ui.value.episode != null) return
         clearPendingSeek()
         endedEpisodeId = null
+        nearEndMarkedId = null
+        lastPeriodicSave = 0L
         _ui.value = _ui.value.copy(
             episode = episode,
             positionMs = positionMs,
@@ -217,6 +220,7 @@ object PlayerHub {
         clearPendingSeek()
         endedEpisodeId = null
         nearEndMarkedId = null
+        lastPeriodicSave = 0L
         _ui.value = _ui.value.copy(
             episode = episode,
             positionMs = 0L,
@@ -245,6 +249,7 @@ object PlayerHub {
         val ep = _ui.value.episode ?: return
         clearPendingSeek()
         endedEpisodeId = null
+        nearEndMarkedId = null
         _ui.value = _ui.value.copy(error = null, isBuffering = true)
         val local = appContext?.let { ctx ->
             Downloads.fileFor(ctx, ep.id).takeIf { it.exists() && it.length() > 1024 }
@@ -253,7 +258,10 @@ object PlayerHub {
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
         val resumeAt = store?.progressFor(ep.id) ?: 0L
-        if (resumeAt > 5_000) c.seekTo(resumeAt)
+        if (resumeAt > 5_000) {
+            c.seekTo(resumeAt)
+            pendingSeek(resumeAt)
+        }
         c.play()
         push()
     }
@@ -293,7 +301,8 @@ object PlayerHub {
     fun seekBy(deltaMs: Long) {
         val c = controller ?: return
         val base = if (seekPendingTarget >= 0L) seekPendingTarget else c.currentPosition
-        val target = (base + deltaMs).coerceAtLeast(0L)
+        val duration = _ui.value.durationMs
+        val target = (base + deltaMs).coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
         c.seekTo(target)
         pendingSeek(target)
     }
@@ -366,6 +375,8 @@ object PlayerHub {
         saveProgress()
         clearPendingSeek()
         endedEpisodeId = null
+        nearEndMarkedId = null
+        lastPeriodicSave = 0L
         controller?.clearMediaItems()
         _ui.value = _ui.value.copy(episode = null, isPlaying = false, positionMs = 0L, durationMs = 0L)
     }
@@ -428,7 +439,7 @@ object PlayerHub {
         // Gentle fade before pausing so it does not jolt the listener awake.
         val steps = 20
         for (step in steps downTo 1) {
-            runCatching { c.volume = step / steps.toFloat() }
+            runCatching { c.volume = (volumeBeforeSleep * (step / steps.toFloat())).coerceIn(0f, 1f) }
             delay(150)
         }
         c.pause()

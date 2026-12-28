@@ -630,13 +630,17 @@ class AppState(context: Context) {
 
     /** Wipes preferences, downloaded audio and in-memory state, returning to onboarding. */
     fun clearAllData() {
+        refreshJob?.cancel()
+        searchJob?.cancel()
+        detailJob?.cancel()
+        transcriptJob?.cancel()
+        PlayerHub.cancelSleepTimer()
+        PlayerHub.stop()
         com.dwip.podbox.data.Downloads.directory(appContext).listFiles()?.forEach { it.delete() }
         java.io.File(appContext.filesDir, "captions").listFiles()?.forEach { it.delete() }
         java.io.File(appContext.filesDir, "captions").delete()
         java.io.File(appContext.filesDir, "profile.jpg").delete()
         store.clearAll()
-        transcriptJob?.cancel()
-        PlayerHub.stop()
         transcriptCache.clear()
         feedCache.clear()
         transcriptCues = emptyList()

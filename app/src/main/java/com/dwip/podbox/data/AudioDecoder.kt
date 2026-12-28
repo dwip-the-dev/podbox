@@ -78,7 +78,7 @@ object AudioDecoder {
 
             val info = MediaCodec.BufferInfo()
             val acc = Accumulator(blockSamples, onBlock)
-            val mono = FloatArray(32_768)
+            var mono = FloatArray(32_768)
             var monoLen = 0
             val step = srcRate.toDouble() / TARGET_RATE.toDouble()
             var pos = 0.0
@@ -116,6 +116,7 @@ object AudioDecoder {
                         val shorts = buffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
                         val frames = shorts.remaining() / channels
                         if (frames > 0) {
+                            if (frames > mono.size) mono = FloatArray(frames)
                             if (monoLen + frames > mono.size) monoLen = 0
                             val limit = minOf(frames, mono.size - monoLen)
                             if (channels == 1) {

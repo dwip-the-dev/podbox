@@ -35,7 +35,9 @@ object Chapters {
     fun activeIndex(chapters: List<Chapter>, positionMs: Long): Int {
         var index = -1
         for (i in chapters.indices) {
-            if (chapters[i].startMs <= positionMs) index = i else break
+            if (chapters[i].startMs <= positionMs) {
+                if (index == -1 || chapters[i].startMs >= chapters[index].startMs) index = i
+            }
         }
         return index
     }

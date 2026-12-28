@@ -241,9 +241,10 @@ async function fetchAudio(audioUrl, maxBytes) {
     if (error?.name === "AbortError") throw new Error("Audio download timed out");
     throw new Error(`Could not fetch audio: ${error instanceof Error ? error.message : error}`);
   }
-  clearTimeout(timer);
+  // keep timer active until the body has been fully read below
 
   if (!response || !response.ok) {
+    clearTimeout(timer);
     throw new Error(`Could not fetch audio (${response?.status || 502})`);
   }
 
@@ -252,6 +253,7 @@ async function fetchAudio(audioUrl, maxBytes) {
 
   if (!response.body) {
     const buffer = await response.arrayBuffer();
+    clearTimeout(timer);
     return { bytes: buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer, totalBytes };
   }
 
@@ -277,12 +279,14 @@ async function fetchAudio(audioUrl, maxBytes) {
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  clearTimeout(timer);
   return { bytes: merged.buffer, totalBytes };
 }
 
 function isBlockedHost(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host === "0.0.0.0" || host === "::" || host === "::1") return true;
+  if (/^\d+$/.test(host)) return true; // decimal IPv4 form
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
   if (/^127\./.test(host)) return true;
   if (/^10\./.test(host)) return true;

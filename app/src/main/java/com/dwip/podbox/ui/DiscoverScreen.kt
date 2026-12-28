@@ -61,9 +61,9 @@ fun DiscoverScreen(
     var pendingGenre by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(app.discoverLoading, pendingGenre) {
         val target = pendingGenre
-        if (target != null && !app.discoverLoading && app.discover[target] == null) {
+        if (target != null && !app.discoverLoading) {
             pendingGenre = null
-            app.loadGenre(target)
+            if (app.discover[target] == null) app.loadGenre(target)
         }
     }
     LaunchedEffect(app.discover.keys) {

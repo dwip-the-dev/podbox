@@ -21,7 +21,7 @@ object Net {
         try {
             currentCoroutineContext().ensureActive()
             conn = openFollowing(url, timeoutMs) ?: return@withContext null
-            conn.inputStream.bufferedReader().use(BufferedReader::readText)
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -52,6 +52,7 @@ object Net {
      */
     private fun openFollowing(url: String, timeoutMs: Int): HttpURLConnection? {
         var current = url
+        if (runCatching { java.net.URL(current).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return null
         var hops = 0
         while (hops <= 12) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
@@ -67,6 +68,7 @@ object Net {
                 conn.disconnect()
                 if (location.isNullOrBlank()) return null
                 current = URL(URL(current), location).toString()
+                if (runCatching { java.net.URL(current).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return null
                 hops++
                 continue
             }
@@ -92,6 +94,7 @@ object Net {
         target: File,
         onProgress: (Float) -> Unit = {},
     ): Boolean = withContext(Dispatchers.IO) {
+        if (runCatching { java.net.URL(url).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext false
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".part")
         var ignoreRange = false
@@ -120,6 +123,7 @@ object Net {
                         conn = null
                         if (location.isNullOrBlank()) return@withContext false
                         current = URL(URL(current), location).toString()
+                        if (runCatching { java.net.URL(current).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext false
                         hops++
                         continue
                     }
@@ -191,6 +195,7 @@ object Net {
         maxBytes: Long,
         onProgress: (Float) -> Unit = {},
     ): Boolean = withContext(Dispatchers.IO) {
+        if (runCatching { java.net.URL(url).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext false
         var conn: HttpURLConnection? = null
         try {
             var current = url
@@ -213,6 +218,7 @@ object Net {
                     conn = null
                     if (location.isNullOrBlank()) return@withContext false
                     current = URL(URL(current), location).toString()
+                    if (runCatching { java.net.URL(current).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext false
                     hops++
                     continue
                 }
@@ -271,6 +277,7 @@ object Net {
         extraHeaders: Map<String, String> = emptyMap(),
         timeoutMs: Int = 300_000,
     ): String? = withContext(Dispatchers.IO) {
+        if (runCatching { java.net.URL(url).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext null
         val boundary = "----PodBox" + System.currentTimeMillis()
         val originalHost = runCatching { URL(url).host }.getOrNull()
         val ext = when {
@@ -308,7 +315,7 @@ object Net {
                     }
                 }
                 conn.outputStream.use { out ->
-                    val writer = out.writer()
+                    val writer = out.writer(Charsets.UTF_8)
                     fields.forEach { (key, value) ->
                         writer.write("--$boundary\r\n")
                         writer.write("Content-Disposition: form-data; name=\"$key\"\r\n\r\n")
@@ -338,6 +345,7 @@ object Net {
                     conn = null
                     if (location.isNullOrBlank()) return@withContext null
                     current = URL(URL(current), location).toString()
+                    if (runCatching { java.net.URL(current).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext null
                     hops++
                     continue
                 }

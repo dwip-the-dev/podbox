@@ -23,6 +23,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.PodBox">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

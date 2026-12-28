@@ -170,7 +170,7 @@ fun ConfettiBurst(
     }
 
     val value = progress.value
-    if (value >= 1f) return
+    if (value <= 0f || value >= 1f) return
 
     val colors = listOf(
         Palette.primary, Palette.mint, Palette.amber,

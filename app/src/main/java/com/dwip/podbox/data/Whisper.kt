@@ -70,6 +70,7 @@ object Whisper {
     }
 
     fun release() {
+        if (busy.get()) return
         if (handle != 0L) {
             runCatching { WhisperNative.nativeFree(handle) }
             handle = 0L

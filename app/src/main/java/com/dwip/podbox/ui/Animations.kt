@@ -191,6 +191,7 @@ fun animatedCounter(target: Int, durationMs: Int = 900): Int {
 fun rememberStagger(index: Int, step: Int = 55): Float {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(index) {
+        progress.snapTo(0f)
         progress.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 380, delayMillis = index * step),

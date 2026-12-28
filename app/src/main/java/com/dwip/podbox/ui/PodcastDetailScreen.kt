@@ -65,9 +65,9 @@ fun PodcastDetailScreen(
 ) {
     val podcast: Podcast? = app.detailPodcast
     val playerUi by PlayerHub.ui.collectAsState()
-    var sort by remember { mutableStateOf(sortOptions.first()) }
-    var episodeQuery by remember { mutableStateOf("") }
-    var menuEpisode by remember { mutableStateOf<Episode?>(null) }
+    var sort by remember(podcast) { mutableStateOf(sortOptions.first()) }
+    var episodeQuery by remember(podcast) { mutableStateOf("") }
+    var menuEpisode by remember(podcast) { mutableStateOf<Episode?>(null) }
 
     if (podcast == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -145,7 +145,7 @@ fun PodcastDetailScreen(
                             maxLines = 2,
                         )
                         Spacer(Modifier.height(12.dp))
-                        var followBurst by remember { mutableStateOf(0) }
+                        var followBurst by remember(podcast) { mutableStateOf(0) }
                         Box(
                             modifier = Modifier.height(44.dp),
                             contentAlignment = Alignment.CenterStart,
