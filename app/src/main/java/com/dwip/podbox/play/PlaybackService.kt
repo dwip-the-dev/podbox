@@ -9,6 +9,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.dwip.podbox.R
+import com.dwip.podbox.data.Store
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
@@ -39,6 +40,11 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // PlayerHub only applies these when it first connects, so a service restart would lose them.
+        val store = Store(this)
+        val speed = store.playbackSpeed
+        if (speed.isFinite() && speed > 0f && speed <= 4f) player.setPlaybackSpeed(speed)
+        player.skipSilenceEnabled = store.skipSilence
         exoPlayer = player
 
         val callback = object : MediaSession.Callback {
@@ -93,10 +99,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         PlayerHub.saveProgress()
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        mediaSession?.release()
+        exoPlayer?.release()
         mediaSession = null
         exoPlayer = null
         super.onDestroy()

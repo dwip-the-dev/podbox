@@ -81,6 +81,7 @@ object PlayerHub {
                             }
 
                             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                if (!isPlaying) saveProgress()
                                 push()
                             }
 

@@ -40,6 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,6 +164,7 @@ fun PodcastDetailScreen(
                                         },
                                         pressedScale = 0.93f,
                                     )
+                                    .semantics(mergeDescendants = true) { role = Role.Button }
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (subscribed) Palette.card else Palette.primary)
                                     .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -209,7 +214,9 @@ fun PodcastDetailScreen(
                     BasicTextField(
                         value = episodeQuery,
                         onValueChange = { episodeQuery = it },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Search episodes" },
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
@@ -295,6 +302,7 @@ fun PodcastDetailScreen(
                         Box(
                             modifier = Modifier
                                 .bouncyClickable(onClick = { app.openPodcast(podcast, force = true) }, pressedScale = 0.94f)
+                                .semantics(mergeDescendants = true) { role = Role.Button }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Palette.primary)
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -365,6 +373,7 @@ private fun EpisodeMenuAction(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .bouncyClickable(onClick = onClick, pressedScale = 0.98f)
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .padding(vertical = 12.dp),
     )
 }

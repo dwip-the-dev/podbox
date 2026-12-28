@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DownloadStatus { QUEUED, RUNNING, DONE, FAILED }
 
@@ -38,8 +39,19 @@ object Downloads {
     val states: StateFlow<Map<String, DownloadState>> = _states
     private val jobs = java.util.Collections.synchronizedMap(mutableMapOf<String, Job>())
     private var appContext: Context? = null
+    private val initialized = AtomicBoolean(false)
 
-    fun directory(context: Context): File = File(context.filesDir, "audio").apply { mkdirs() }
+    fun directory(context: Context): File {
+        val dir = File(context.filesDir, "audio")
+        if (initialized.compareAndSet(false, true)) {
+            val app = context.applicationContext
+            // After a process death, ongoing notifications and .part files from the old process
+            // are orphaned: the user can't dismiss the notification and stale bytes break resume.
+            clearStaleNotifications(app)
+            dir.listFiles()?.forEach { if (it.name.endsWith(".part")) it.delete() }
+        }
+        return dir.apply { mkdirs() }
+    }
 
     fun fileFor(context: Context, episodeId: String): File =
         File(directory(context), episodeId.hashCode().toString() + ".bin")
@@ -52,46 +64,55 @@ object Downloads {
     fun start(context: Context, episode: Episode, onDone: (Episode) -> Unit = {}) {
         val appContext = context.applicationContext
         this.appContext = appContext
-        if (jobs[episode.id]?.isActive == true) return
+        directory(appContext)
+        synchronized(jobs) {
+            if (jobs[episode.id]?.isActive == true) return
+        }
         if (isDownloaded(appContext, episode.id)) {
             update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+            clearNotification(appContext, episode.id)
             onDone(episode)
             return
         }
+        clearNotification(appContext, episode.id)
         update(episode.id) { DownloadState(episode.id, 0f, DownloadStatus.QUEUED) }
         notifyProgress(appContext, episode, 0f)
 
-        jobs[episode.id] = scope.launch {
-            val myJob = coroutineContext[Job]
-            update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
-            val target = fileFor(appContext, episode.id)
-            var lastShown = -1
-            val ok = Net.downloadToFile(episode.audioUrl, target) { progress ->
-                update(episode.id) { it.copy(progress = progress, status = DownloadStatus.RUNNING) }
-                val pct = (progress * 100).toInt()
-                if (pct - lastShown >= 5) {
-                    lastShown = pct
-                    notifyProgress(appContext, episode, progress)
+        synchronized(jobs) {
+            if (jobs[episode.id]?.isActive == true) return
+            jobs[episode.id] = scope.launch {
+                val myJob = coroutineContext[Job]
+                update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
+                val target = fileFor(appContext, episode.id)
+                var lastShown = -1
+                val ok = Net.downloadToFile(episode.audioUrl, target) { progress ->
+                    update(episode.id) { it.copy(progress = progress, status = DownloadStatus.RUNNING) }
+                    val pct = (progress * 100).toInt()
+                    if (pct - lastShown >= 5) {
+                        lastShown = pct
+                        notifyProgress(appContext, episode, progress)
+                    }
                 }
-            }
-            if (ok) {
-                update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
-                notifyDone(appContext, episode)
-                onDone(episode)
-            } else {
-                update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
-                if (target.exists()) target.delete()
-                notifyFailed(appContext, episode)
-            }
-            synchronized(jobs) {
-                if (jobs[episode.id] === myJob) jobs.remove(episode.id)
+                if (ok) {
+                    update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+                    notifyDone(appContext, episode)
+                    onDone(episode)
+                } else {
+                    update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
+                    if (target.exists()) target.delete()
+                    notifyFailed(appContext, episode)
+                }
+                synchronized(jobs) {
+                    if (jobs[episode.id] === myJob) jobs.remove(episode.id)
+                }
             }
         }
     }
 
     fun cancel(episodeId: String) {
-        jobs[episodeId]?.cancel()
-        jobs.remove(episodeId)
+        synchronized(jobs) {
+            jobs.remove(episodeId)?.cancel()
+        }
         appContext?.let {
             File(it.filesDir, "audio/${episodeId.hashCode()}.bin.part").delete()
             clearNotification(it, episodeId)
@@ -182,5 +203,16 @@ object Downloads {
 
     private fun clearNotification(context: Context, episodeId: String) {
         runCatching { manager(context)?.cancel(notificationId(episodeId)) }
+    }
+
+    /** Removes leftover download notifications from a previous process (incl. stuck ongoing ones). */
+    private fun clearStaleNotifications(context: Context) {
+        runCatching {
+            val m = manager(context) ?: return@runCatching
+            val maxId = 4000 + 0x0FFFFFFF
+            m.activeNotifications.forEach { status ->
+                if (status.id in 4000..maxId) m.cancel(status.id)
+            }
+        }
     }
 }

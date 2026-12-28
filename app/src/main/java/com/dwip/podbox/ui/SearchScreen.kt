@@ -37,6 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,7 +97,9 @@ fun SearchScreen(
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { contentDescription = "Search podcasts" },
                         textStyle = TextStyle(color = Palette.text, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
@@ -150,53 +156,56 @@ fun SearchScreen(
             }
         }
 
-        items(app.searchResults, key = { it.feedUrl }) { podcast ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bouncyClickable(onClick = { onOpenPodcast(podcast) }, pressedScale = 0.985f)
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+        if (!app.searching) {
+            items(app.searchResults, key = { it.feedUrl }) { podcast ->
+                Row(
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Palette.cardHigh)
-                        .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                        .fillMaxWidth()
+                        .bouncyClickable(onClick = { onOpenPodcast(podcast) }, pressedScale = 0.985f)
+                        .semantics(mergeDescendants = true) { role = Role.Button }
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!podcast.artwork.isNullOrBlank()) {
-                        AsyncImage(
-                            model = podcast.artwork,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(64.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Palette.cardHigh)
+                            .border(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                    ) {
+                        if (!podcast.artwork.isNullOrBlank()) {
+                            AsyncImage(
+                                model = podcast.artwork,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = podcast.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Palette.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = podcast.author,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.textDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = podcast.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Palette.text,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = podcast.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Palette.textDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (app.isSubscribed(podcast.feedUrl)) {
-                    Text(
-                        text = "Following",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Palette.primary,
-                    )
+                    if (app.isSubscribed(podcast.feedUrl)) {
+                        Text(
+                            text = "Following",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Palette.primary,
+                        )
+                    }
                 }
             }
         }

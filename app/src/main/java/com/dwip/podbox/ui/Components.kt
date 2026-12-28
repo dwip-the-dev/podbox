@@ -73,6 +73,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -233,14 +236,22 @@ fun SectionHeader(
             style = MaterialTheme.typography.titleLarge,
             color = Palette.text,
         )
-        if (actionLabel != null && onAction != null) {
+        if (actionLabel != null) {
             Text(
                 text = actionLabel,
                 style = TextStyles.labelLarge,
                 color = Palette.primary,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .bouncyClickable(onClick = onAction)
+                    .then(
+                        if (onAction != null) {
+                            Modifier
+                                .bouncyClickable(onClick = onAction)
+                                .semantics(mergeDescendants = true) { role = Role.Button }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
@@ -275,6 +286,7 @@ fun Chip(
     Box(
         modifier = modifier
             .bouncyClickable(onClick = onClick, pressedScale = 0.93f)
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .clip(CircleShape)
             .background(bg)
             .height(34.dp)
@@ -352,6 +364,7 @@ fun PlayCircleButton(
         modifier = modifier
             .size(size.dp)
             .bouncyClickable(onClick = onClick, pressedScale = 0.9f)
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .clip(CircleShape)
             .background(Color.White.copy(alpha = if (isPlaying) 0.22f else 0.12f)),
         contentAlignment = Alignment.Center,
@@ -376,7 +389,10 @@ fun PodcastTile(
     showAuthor: Boolean = true,
 ) {
     Column(
-        modifier = modifier.width(tileSize.dp).bouncyClickable(onClick = onClick, pressedScale = 0.96f),
+        modifier = modifier
+            .width(tileSize.dp)
+            .bouncyClickable(onClick = onClick, pressedScale = 0.96f)
+            .semantics(mergeDescendants = true) { role = Role.Button },
     ) {
         Box(
             modifier = Modifier
@@ -434,7 +450,8 @@ fun EpisodeRow(
     onTogglePlayed: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val playing = PlayerHub.ui.collectAsState().value.episode?.id == episode.id
+    val playerState = PlayerHub.ui.collectAsState().value
+    val playing = playerState.episode?.id == episode.id && playerState.isPlaying
     val progressFraction by animateFloatAsState(
         targetValue = if (progressMs > 0 && episode.durationSec > 0)
             (progressMs / (episode.durationSec * 1000f)).coerceIn(0f, 1f) else 0f,
@@ -657,12 +674,13 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f),
+                        .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f)
+                        .semantics(mergeDescendants = true) { role = Role.Button },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
+                        contentDescription = if (ui.isPlaying) "Pause" else "Play",
                         tint = Palette.text,
                         modifier = Modifier.size(30.dp),
                     )
@@ -788,7 +806,8 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.93f),
+                            .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.93f)
+                            .semantics(mergeDescendants = true) { role = Role.Tab },
                     ) {
                         Icon(
                             imageVector = tab.icon,
@@ -826,6 +845,7 @@ fun ScrollToTopButton(
             modifier = Modifier
                 .size(46.dp)
                 .bouncyClickable(onClick = onClick, pressedScale = 0.88f)
+                .semantics(mergeDescendants = true) { role = Role.Button }
                 .liquidGlass(null, radius = 23)
                 .background(Palette.primary.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,

@@ -27,7 +27,7 @@ data class Podcast(
             val feed = o.optString("feedUrl")
             if (feed.isBlank()) return null
             return Podcast(
-                id = o.optString("id", feed),
+                id = o.optString("id", feed).ifBlank { feed },
                 title = o.optString("title", "Podcast"),
                 author = o.optString("author", ""),
                 artwork = o.optString("artwork").ifBlank { null },
@@ -82,7 +82,7 @@ data class Episode(
                 if (u.isNotBlank()) refs.add(TranscriptRef(u, r.optString("type", "text/vtt")))
             }
             return Episode(
-                id = o.optString("id", audio),
+                id = o.optString("id", audio).ifBlank { audio },
                 podcastTitle = o.optString("podcastTitle", ""),
                 podcastArtwork = o.optString("podcastArtwork").ifBlank { null },
                 title = o.optString("title", "Episode"),

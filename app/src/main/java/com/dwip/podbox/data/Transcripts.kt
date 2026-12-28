@@ -114,9 +114,14 @@ object Transcripts {
 
     // ---------------------------------------------------------------- on-disk caption cache
 
+    /** Versioned cache suffix: bump when cue timing logic changes to discard stale, drifted captions. */
+    private const val CACHE_VERSION = "v2"
+
     /** Cached captions for an episode (VTT on disk), so a show is only transcribed once. */
     fun cached(dir: java.io.File, episodeId: String): List<Cue> {
-        val file = java.io.File(dir, safeName(episodeId) + ".vtt")
+        // Remove legacy unversioned caches written by older chunk-offset implementations.
+        runCatching { java.io.File(dir, safeName(episodeId) + ".vtt").delete() }
+        val file = java.io.File(dir, safeName(episodeId) + ".$CACHE_VERSION.vtt")
         if (!file.exists() || file.length() < 32L) return emptyList()
         return runCatching { parseVtt(file.readText()) }.getOrDefault(emptyList())
     }
@@ -125,7 +130,7 @@ object Transcripts {
         if (cues.isEmpty()) return
         runCatching {
             dir.mkdirs()
-            java.io.File(dir, safeName(episodeId) + ".vtt").writeText(toVtt(cues))
+            java.io.File(dir, safeName(episodeId) + ".$CACHE_VERSION.vtt").writeText(toVtt(cues))
         }
     }
 

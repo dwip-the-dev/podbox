@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,12 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dwip.podbox.AppState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     app: AppState,
@@ -59,6 +66,7 @@ fun SettingsScreen(
 
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupOk by remember { mutableStateOf(true) }
     val exportBackup = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -68,6 +76,7 @@ fun SettingsScreen(
                     out.write(app.store.exportAll().toByteArray())
                 } != null
             }.getOrDefault(false)
+            backupOk = ok
             backupStatus = if (ok) "Backup saved" else "Could not write the backup"
         }
     }
@@ -80,7 +89,13 @@ fun SettingsScreen(
                     ?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
             val ok = text != null && app.store.importAll(text)
-            if (ok) app.reloadFromStore()
+            backupOk = ok
+            if (ok) {
+                app.reloadFromStore()
+                nameSaved = false
+                endpointSaved = false
+                keySaved = false
+            }
             backupStatus = if (ok) "Backup restored" else "That file is not a PodBox backup"
         }
     }
@@ -128,7 +143,9 @@ fun SettingsScreen(
                         text = "Remove photo",
                         style = MaterialTheme.typography.labelLarge,
                         color = Palette.danger,
-                        modifier = Modifier.clickable { app.clearProfileImage() },
+                        modifier = Modifier
+                            .clickable { app.clearProfileImage() }
+                            .semantics { role = Role.Button },
                     )
                 }
                 Spacer(Modifier.height(18.dp))
@@ -148,7 +165,9 @@ fun SettingsScreen(
                     BasicTextField(
                         value = name,
                         onValueChange = { name = it.take(24); nameSaved = false },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Your name" },
                         textStyle = TextStyle(color = Palette.text, fontSize = 16.sp),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
@@ -156,7 +175,9 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 PillButton(text = if (nameSaved) "Saved" else "Save name") {
-                    app.updateName(name.trim().ifBlank { "Listener" })
+                    val saved = name.trim().ifBlank { "Listener" }
+                    name = saved
+                    app.updateName(saved)
                     nameSaved = true
                 }
             }
@@ -307,7 +328,9 @@ fun SettingsScreen(
                     BasicTextField(
                         value = endpoint,
                         onValueChange = { endpoint = it; endpointSaved = false },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Transcribe endpoint" },
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
@@ -353,7 +376,9 @@ fun SettingsScreen(
                     BasicTextField(
                         value = groqKey,
                         onValueChange = { groqKey = it; keySaved = false },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Groq API key" },
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
@@ -411,7 +436,10 @@ fun SettingsScreen(
                     color = Palette.textDim,
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     PillButton(text = "Export backup") {
                         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
                             .format(java.util.Date())
@@ -423,7 +451,11 @@ fun SettingsScreen(
                 }
                 backupStatus?.let { status ->
                     Spacer(Modifier.height(8.dp))
-                    Text(status, style = MaterialTheme.typography.bodySmall, color = Palette.primary)
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (backupOk) Palette.primary else Palette.danger,
+                    )
                 }
             }
         }
@@ -431,7 +463,9 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "Storage") {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                val usedBytes = remember { com.dwip.podbox.data.Downloads.usedBytes(context) }
+                val usedBytes = remember(app.downloads.size, app.settingsRevision) {
+                    com.dwip.podbox.data.Downloads.usedBytes(context)
+                }
                 Text(
                     text = "Downloads",
                     style = MaterialTheme.typography.titleMedium,
@@ -449,7 +483,9 @@ fun SettingsScreen(
                     text = "Clear app data",
                     style = MaterialTheme.typography.titleMedium,
                     color = Palette.danger,
-                    modifier = Modifier.clickable { confirmClear = true },
+                    modifier = Modifier
+                        .clickable { confirmClear = true }
+                        .semantics { role = Role.Button },
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -496,7 +532,10 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { app.clearAllData() }) {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmClear = false
+                    app.clearAllData()
+                }) {
                     Text("Clear everything", color = Palette.danger, fontWeight = FontWeight.Bold)
                 }
             },
@@ -542,6 +581,7 @@ private fun PillButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .bouncyClickable(onClick = onClick, pressedScale = 0.94f)
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .clip(RoundedCornerShape(14.dp))
             .background(Palette.primary)
             .padding(horizontal = 18.dp, vertical = 11.dp),

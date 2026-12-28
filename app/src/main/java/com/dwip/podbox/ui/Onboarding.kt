@@ -1,12 +1,6 @@
 package com.dwip.podbox.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -47,6 +41,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -113,14 +111,6 @@ fun OnboardingScreen(
 
 @Composable
 private fun WelcomeStep(onContinue: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Restart),
-        label = "phase",
-    )
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -151,6 +141,7 @@ private fun WelcomeStep(onContinue: () -> Unit) {
                 .fillMaxWidth()
                 .height(56.dp)
                 .bouncyClickable(onClick = onContinue, pressedScale = 0.97f)
+                .semantics(mergeDescendants = true) { role = Role.Button }
                 .clip(RoundedCornerShape(18.dp))
                 .background(
                     Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))
@@ -208,7 +199,9 @@ private fun NameStep(
             BasicTextField(
                 value = name,
                 onValueChange = onName,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Your name" },
                 textStyle = TextStyle(color = Palette.text, fontSize = 20.sp),
                 cursorBrush = SolidColor(Palette.primary),
                 singleLine = true,
@@ -241,6 +234,7 @@ private fun NameStep(
                 .fillMaxWidth()
                 .height(54.dp)
                 .bouncyClickable(onClick = onContinue, pressedScale = 0.97f)
+                .semantics(mergeDescendants = true) { role = Role.Button }
                 .clip(RoundedCornerShape(18.dp))
                 .background(if (ready) Palette.primary else Palette.cardHigh),
             contentAlignment = Alignment.Center,
@@ -299,6 +293,7 @@ private fun InterestStep(
                         .clickable {
                             if (selected) picked.remove(option) else picked.add(option)
                         }
+                        .semantics(mergeDescendants = true) { role = Role.Button }
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                 ) {
                     Text(
@@ -324,7 +319,8 @@ private fun InterestStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .bouncyClickable(onClick = onDone, pressedScale = 0.97f)
+                .bouncyClickable(onClick = onDone, enabled = ready, pressedScale = 0.97f)
+                .semantics(mergeDescendants = true) { role = Role.Button }
                 .clip(RoundedCornerShape(18.dp))
                 .background(
                     if (ready) Brush.horizontalGradient(listOf(Palette.primary, Palette.primaryDeep))

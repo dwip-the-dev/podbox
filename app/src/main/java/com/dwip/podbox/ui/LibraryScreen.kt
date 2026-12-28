@@ -47,6 +47,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -70,7 +74,14 @@ fun LibraryScreen(
     val showGoTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
     var pendingDelete by remember { mutableStateOf<Episode?>(null) }
     var bookmarkRevision by remember { mutableStateOf(0) }
-    val bookmarks = remember(bookmarkRevision) { app.allBookmarks() }
+    // Bookmarks can be added/removed while the player overlay is open on top of this screen.
+    // Re-read them when the player state changes as well as on local removal.
+    val bookmarks = remember(
+        bookmarkRevision,
+        playerUi.episode?.id,
+        playerUi.isPlaying,
+        playerUi.positionMs / 1000L,
+    ) { app.allBookmarks() }
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
@@ -93,7 +104,11 @@ fun LibraryScreen(
                         photoPath = app.profileImagePath,
                         modifier = Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .clickable(onClick = onOpenSettings),
+                            .clickable(onClick = onOpenSettings)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Open settings"
+                            },
                     )
                 }
                 Spacer(Modifier.height(18.dp))
@@ -126,7 +141,7 @@ fun LibraryScreen(
             item {
                 Column {
                     SectionHeader(
-                        title = "Recently played",
+                        title = "Now playing",
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     Spacer(Modifier.height(12.dp))
@@ -138,7 +153,8 @@ fun LibraryScreen(
                             Column(
                                 modifier = Modifier
                                     .width(120.dp)
-                                    .clickable(onClick = onOpenPlayer),
+                                    .clickable(onClick = onOpenPlayer)
+                                    .semantics(mergeDescendants = true) { role = Role.Button },
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -266,6 +282,7 @@ fun LibraryScreen(
                             },
                             pressedScale = 0.985f,
                         )
+                        .semantics(mergeDescendants = true) { role = Role.Button }
                         .padding(horizontal = 20.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -290,9 +307,11 @@ fun LibraryScreen(
                         contentDescription = "Remove bookmark",
                         tint = Palette.textFaint,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(44.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable { app.removeBookmark(ep.id, ms); bookmarkRevision++ }
-                            .padding(6.dp),
+                            .semantics(mergeDescendants = true) { role = Role.Button }
+                            .padding(12.dp),
                     )
                 }
             }

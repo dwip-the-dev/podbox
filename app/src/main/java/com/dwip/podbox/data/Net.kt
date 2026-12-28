@@ -1,9 +1,9 @@
 package com.dwip.podbox.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -19,8 +19,11 @@ object Net {
     suspend fun getText(url: String, timeoutMs: Int = 25_000): String? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
+            currentCoroutineContext().ensureActive()
             conn = openFollowing(url, timeoutMs) ?: return@withContext null
             conn.inputStream.bufferedReader().use(BufferedReader::readText)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         } finally {
@@ -31,8 +34,11 @@ object Net {
     suspend fun getBytes(url: String, timeoutMs: Int = 25_000): ByteArray? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
+            currentCoroutineContext().ensureActive()
             conn = openFollowing(url, timeoutMs) ?: return@withContext null
             conn.inputStream.use { it.readBytes() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         } finally {
@@ -88,7 +94,9 @@ object Net {
     ): Boolean = withContext(Dispatchers.IO) {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".part")
+        var ignoreRange = false
         for (attempt in 0 until 5) {
+            currentCoroutineContext().ensureActive()
             var conn: HttpURLConnection? = null
             try {
                 var existing = if (attempt == 0) 0L else tmp.length()
@@ -103,12 +111,14 @@ object Net {
                         instanceFollowRedirects = false
                         setRequestProperty("User-Agent", UA)
                         setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
-                        if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+                        if (existing > 0 && !ignoreRange) setRequestProperty("Range", "bytes=$existing-")
                     }
                     val code = conn.responseCode
                     if (code in 300..399) {
-                        val location = conn.getHeaderField("Location") ?: return@withContext false
+                        val location = conn.getHeaderField("Location")
                         conn.disconnect()
+                        conn = null
+                        if (location.isNullOrBlank()) return@withContext false
                         current = URL(URL(current), location).toString()
                         hops++
                         continue
@@ -116,13 +126,24 @@ object Net {
                     break
                 }
                 val c = conn ?: return@withContext false
+                if (c.responseCode == 416) {
+                    // The partial file no longer matches the resource; restart without Range.
+                    tmp.delete()
+                    existing = 0L
+                    ignoreRange = true
+                    continue
+                }
                 if (c.responseCode !in 200..299) return@withContext false
-                val appending = c.responseCode == 206 && existing > 0
+                val contentRange = c.getHeaderField("Content-Range")
+                val rangeStart = contentRange?.substringAfter("bytes ")?.substringBefore('-')?.toLongOrNull()
+                // Appending bytes from a different offset would silently corrupt the audio file.
+                var appending = c.responseCode == 206 && existing > 0 &&
+                    (rangeStart == null || rangeStart == existing)
                 if (!appending) {
+                    if (rangeStart != null && rangeStart != existing) ignoreRange = true
                     tmp.delete()
                     existing = 0L
                 }
-                val contentRange = c.getHeaderField("Content-Range")
                 val rangeTotal = contentRange?.substringAfter('/')?.toLongOrNull() ?: -1L
                 val total = if (rangeTotal > 0) rangeTotal
                 else (existing + c.contentLengthLong).takeIf { it > 0 } ?: -1L
@@ -142,15 +163,18 @@ object Net {
                         output.flush()
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 if (tmp.length() <= 1024L) return@withContext false
                 if (total > 0 && tmp.length() != total) {
                     // Truncated stream — keep the partial file for resume on the next attempt.
                     continue
                 }
-                if (target.exists()) target.delete()
-                tmp.renameTo(target)
+                if (target.exists() && !target.delete()) return@withContext false
+                if (!tmp.renameTo(target)) return@withContext false
                 onProgress(1f)
                 return@withContext true
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 // Retry with resume from whatever was written.
             } finally {
@@ -172,19 +196,22 @@ object Net {
             var current = url
             var hops = 0
             while (hops <= 12) {
+                currentCoroutineContext().ensureActive()
                 conn = (URL(current).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 25_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", UA)
                     setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
-                    setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+                    if (maxBytes > 0) setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
                 }
                 val active = conn ?: return@withContext false
                 val code = active.responseCode
                 if (code in 300..399) {
-                    val location = active.getHeaderField("Location") ?: return@withContext false
+                    val location = active.getHeaderField("Location")
                     active.disconnect()
+                    conn = null
+                    if (location.isNullOrBlank()) return@withContext false
                     current = URL(URL(current), location).toString()
                     hops++
                     continue
@@ -201,7 +228,7 @@ object Net {
                 tmp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (written < maxBytes) {
-                        if (!currentCoroutineContext().isActive) return@withContext false
+                        currentCoroutineContext().ensureActive()
                         val read = input.read(buffer)
                         if (read <= 0) break
                         val take = minOf(read.toLong(), maxBytes - written).toInt()
@@ -211,14 +238,20 @@ object Net {
                     }
                 }
             }
+            currentCoroutineContext().ensureActive()
             if (tmp.length() <= 0L) {
                 tmp.delete()
                 return@withContext false
             }
-            if (target.exists()) target.delete()
-            tmp.renameTo(target)
+            if (target.exists() && !target.delete()) return@withContext false
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return@withContext false
+            }
             onProgress(1f)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             false
         } finally {
@@ -239,56 +272,86 @@ object Net {
         timeoutMs: Int = 300_000,
     ): String? = withContext(Dispatchers.IO) {
         val boundary = "----PodBox" + System.currentTimeMillis()
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 30_000
-                readTimeout = timeoutMs
-                doOutput = true
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-                extraHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
-            }
-            conn.outputStream.use { out ->
-                val writer = out.writer()
-                fields.forEach { (key, value) ->
-                    writer.write("--$boundary\r\n")
-                    writer.write("Content-Disposition: form-data; name=\"$key\"\r\n\r\n")
-                    writer.write(value)
-                    writer.write("\r\n")
-                }
-                val ext = when {
-                    file.name.endsWith(".mp3", true) -> "mp3"
-                    file.name.endsWith(".ogg", true) -> "ogg"
-                    file.name.endsWith(".wav", true) -> "wav"
-                    file.name.endsWith(".m4a", true) -> "m4a"
-                    file.name.endsWith(".flac", true) -> "flac"
-                    file.name.endsWith(".webm", true) -> "webm"
-                    else -> "mp3"
-                }
-                val mime = when (ext) {
-                    "ogg" -> "audio/ogg"
-                    "wav" -> "audio/wav"
-                    "m4a" -> "audio/mp4"
-                    "flac" -> "audio/flac"
-                    "webm" -> "audio/webm"
-                    else -> "audio/mpeg"
-                }
-                writer.write("--$boundary\r\n")
-                writer.write("Content-Disposition: form-data; name=\"$fileField\"; filename=\"audio.$ext\"\r\n")
-                writer.write("Content-Type: $mime\r\n\r\n")
-                writer.flush()
-                file.inputStream().use { input -> input.copyTo(out) }
-                out.write("\r\n--$boundary--\r\n".toByteArray())
-                out.flush()
-            }
-            if (conn.responseCode !in 200..299) return@withContext null
-            conn.inputStream.bufferedReader().use(BufferedReader::readText)
-        } catch (_: Throwable) {
-            null
-        } finally {
-            conn?.disconnect()
+        val originalHost = runCatching { URL(url).host }.getOrNull()
+        val ext = when {
+            file.name.endsWith(".mp3", true) -> "mp3"
+            file.name.endsWith(".ogg", true) -> "ogg"
+            file.name.endsWith(".wav", true) -> "wav"
+            file.name.endsWith(".m4a", true) -> "m4a"
+            file.name.endsWith(".flac", true) -> "flac"
+            file.name.endsWith(".webm", true) -> "webm"
+            else -> "mp3"
         }
+        val mime = when (ext) {
+            "ogg" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "m4a" -> "audio/mp4"
+            "flac" -> "audio/flac"
+            "webm" -> "audio/webm"
+            else -> "audio/mpeg"
+        }
+        var current = url
+        var hops = 0
+        var conn: HttpURLConnection? = null
+        while (hops <= 12) {
+            currentCoroutineContext().ensureActive()
+            try {
+                conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 30_000
+                    readTimeout = timeoutMs
+                    doOutput = true
+                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                    // Never forward credentials (e.g. an API key) to a different host on redirect.
+                    if (runCatching { URL(current).host }.getOrNull().equals(originalHost, ignoreCase = true)) {
+                        extraHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
+                    }
+                }
+                conn.outputStream.use { out ->
+                    val writer = out.writer()
+                    fields.forEach { (key, value) ->
+                        writer.write("--$boundary\r\n")
+                        writer.write("Content-Disposition: form-data; name=\"$key\"\r\n\r\n")
+                        writer.write(value)
+                        writer.write("\r\n")
+                    }
+                    writer.write("--$boundary\r\n")
+                    writer.write("Content-Disposition: form-data; name=\"$fileField\"; filename=\"audio.$ext\"\r\n")
+                    writer.write("Content-Type: $mime\r\n\r\n")
+                    writer.flush()
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                        }
+                    }
+                    out.write("\r\n--$boundary--\r\n".toByteArray())
+                    out.flush()
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    conn = null
+                    if (location.isNullOrBlank()) return@withContext null
+                    current = URL(URL(current), location).toString()
+                    hops++
+                    continue
+                }
+                if (code !in 200..299) return@withContext null
+                return@withContext conn.inputStream.bufferedReader().use(BufferedReader::readText)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                return@withContext null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        null
     }
 
     fun enc(s: String): String = try {

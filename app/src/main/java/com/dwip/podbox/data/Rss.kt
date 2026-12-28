@@ -81,8 +81,19 @@ object Rss {
             val block = match.groupValues[1]
             val title = tagText(block, "title")?.takeIf { it.isNotBlank() } ?: "Episode"
             val guid = tagText(block, "guid")
-            val enclosure = tagAttrs(block, "enclosure")["url"]
-            val media = tagAttrs(block, "media:content")["url"]
+            val enclosures = Regex("<enclosure\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(block)
+                .map { m ->
+                    val attrs = mutableMapOf<String, String>()
+                    attrRegex.findAll(m.value).forEach { a ->
+                        attrs[a.groupValues[1].lowercase(Locale.ROOT)] =
+                            unescapeXml(a.groupValues[2].ifEmpty { a.groupValues[3] })
+                    }
+                    attrs
+                }.toList()
+            val enclosure = enclosures.firstOrNull { it["type"]?.startsWith("audio/", true) == true }?.get("url")
+                ?: enclosures.firstOrNull { it["type"]?.startsWith("image/", true) != true }?.get("url")
+            val mediaTag = tagAttrs(block, "media:content")
+            val media = mediaTag["url"]?.takeIf { mediaTag["type"]?.startsWith("image/", true) != true }
             val audio = enclosure ?: media ?: return@forEach
             val episodeType = (tagText(block, "itunes:episodeType") ?: "").lowercase(Locale.ROOT)
             if (episodeType == "preview" || episodeType == "trailer") return@forEach
@@ -91,7 +102,8 @@ object Rss {
             Regex("<podcast:transcript\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(block).forEach { m ->
                 val attrs = mutableMapOf<String, String>()
                 attrRegex.findAll(m.value).forEach { a ->
-                    attrs[a.groupValues[1].lowercase(Locale.ROOT)] = a.groupValues[2].ifEmpty { a.groupValues[3] }
+                    attrs[a.groupValues[1].lowercase(Locale.ROOT)] =
+                        unescapeXml(a.groupValues[2].ifEmpty { a.groupValues[3] })
                 }
                 val url = attrs["url"]
                 if (!url.isNullOrBlank()) transcriptRefs.add(TranscriptRef(url, attrs["type"] ?: "text/vtt"))
@@ -139,21 +151,24 @@ object Rss {
         return unescapeXml(s).trim()
     }
 
-    private fun unescapeXml(raw: String): String {
-        var s = raw
-        s = s.replace("&amp;", "&")
-        s = s.replace("&quot;", "\"")
-        s = s.replace("&apos;", "'")
-        s = s.replace("&#39;", "'")
-        s = s.replace("&lt;", "<")
-        s = s.replace("&gt;", ">")
-        s = s.replace("&nbsp;", " ")
-        val numeric = Regex("&#x([0-9a-fA-F]+);|&#(\\d+);")
-        return numeric.replace(s) { m ->
-            val code = if (m.groupValues[1].isNotEmpty())
-                m.groupValues[1].toIntOrNull(16)
-            else m.groupValues[2].toIntOrNull()
-            if (code != null && code in 1..0x10FFFF) String(Character.toChars(code)) else m.value
+    private val entityRegex = Regex("&(amp|quot|apos|nbsp|lt|gt|#x[0-9a-fA-F]+|#[0-9]+);")
+
+    /** Single-pass decoding so "&amp;lt;" becomes "&lt;" instead of "<", and bad surrogates are safe. */
+    private fun unescapeXml(raw: String): String = entityRegex.replace(raw) { m ->
+        when (val entity = m.groupValues[1]) {
+            "amp" -> "&"
+            "quot" -> "\""
+            "apos" -> "'"
+            "nbsp" -> " "
+            "lt" -> "<"
+            "gt" -> ">"
+            else -> {
+                val hex = entity.startsWith("#x")
+                val code = entity.substring(if (hex) 2 else 1).toIntOrNull(if (hex) 16 else 10)
+                if (code != null && code in 1..0x10FFFF && code !in 0xD800..0xDFFF) {
+                    String(Character.toChars(code))
+                } else m.value
+            }
         }
     }
 
@@ -179,6 +194,7 @@ object Rss {
         var itemDuration = 0L
         var itemImage: String? = null
         var itemGuid: String? = null
+        var itemFallbackAudio: String? = null
         var itemTranscripts = mutableListOf<TranscriptRef>()
         var itemChapters: String? = null
         var itemEpisodeType = ""
@@ -198,13 +214,16 @@ object Rss {
                             itemDuration = 0L
                             itemImage = null
                             itemGuid = null
+                            itemFallbackAudio = null
                             itemTranscripts = mutableListOf()
                             itemChapters = null
                             itemEpisodeType = ""
                         }
                         "title" -> {
                             val t = readText(parser)
-                            if (inItem) itemTitle = t else channelTitle = t
+                            if (t.isNotBlank()) {
+                                if (inItem) itemTitle = t else if (channelTitle.isBlank()) channelTitle = t
+                            }
                         }
                         "description" -> {
                             val t = readText(parser)
@@ -220,7 +239,7 @@ object Rss {
                         }
                         "link" -> {
                             val t = readText(parser)
-                            if (!inItem) channelLink = t
+                            if (!inItem && t.isNotBlank()) channelLink = t
                         }
                         "author", "itunes:author" -> {
                             val t = readText(parser)
@@ -244,11 +263,17 @@ object Rss {
                         }
                         "enclosure" -> {
                             val url = attr(parser, "url")
-                            if (inItem && url != null && itemAudio == null) itemAudio = url
+                            if (inItem && !url.isNullOrBlank()) {
+                                val type = attr(parser, "type")?.lowercase(Locale.ROOT).orEmpty()
+                                if (type.startsWith("audio/") || type.isBlank()) itemAudio = url
+                                else if (itemFallbackAudio == null) itemFallbackAudio = url
+                            }
                         }
                         "content" -> {
                             val url = attr(parser, "url")
-                            if (inItem && url != null && itemAudio == null) itemAudio = url
+                            val type = attr(parser, "type")?.lowercase(Locale.ROOT).orEmpty()
+                            if (inItem && !url.isNullOrBlank() && itemAudio == null &&
+                                !type.startsWith("image/")) itemAudio = url
                         }
                         "image" -> {
                             val href = attr(parser, "href")
@@ -282,7 +307,7 @@ object Rss {
                 XmlPullParser.END_TAG -> {
                     if (parser.name?.lowercase(Locale.ROOT) == "item") {
                         inItem = false
-                        val audio = itemAudio
+                        val audio = itemAudio ?: itemFallbackAudio
                         val preview = itemEpisodeType == "preview" || itemEpisodeType == "trailer"
                         if (audio != null && !preview) {
                             episodes.add(
@@ -345,11 +370,16 @@ object Rss {
         var depth = 1
         var found: String? = null
         var event = parser.next()
+        if (event == XmlPullParser.END_TAG) return null // empty/self-closing tag
         while (event != XmlPullParser.END_DOCUMENT && depth > 0) {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     depth++
-                    if (parser.name.equals(wanted, ignoreCase = true)) found = readText(parser)
+                    if (parser.name.equals(wanted, ignoreCase = true)) {
+                        found = readText(parser)
+                        // readText already consumed the matching END_TAG, which this loop skips.
+                        depth--
+                    }
                 }
                 XmlPullParser.END_TAG -> depth--
             }
@@ -373,6 +403,9 @@ object Rss {
         "EEE, dd MMM yyyy HH:mm:ss Z",
         "dd MMM yyyy HH:mm:ss Z",
         "EEE, dd MMM yyyy HH:mm zzz",
+        "yyyy-MM-dd'T'HH:mm:ssX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+        "yyyy-MM-dd HH:mm:ss",
     )
 
     fun parseDate(raw: String?): Long {
@@ -407,13 +440,7 @@ object Rss {
         s = s.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
         s = s.replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n\n")
         s = s.replace(Regex("<[^>]+>"), "")
-        s = s.replace("&nbsp;", " ")
-        s = s.replace("&amp;", "&")
-        s = s.replace("&quot;", "\"")
-        s = s.replace("&#39;", "'")
-        s = s.replace("&apos;", "'")
-        s = s.replace("&lt;", "<")
-        s = s.replace("&gt;", ">")
+        s = unescapeXml(s)
         s = s.replace(Regex("\\n{3,}"), "\n\n")
         return s.trim()
     }

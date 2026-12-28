@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,16 @@ fun DiscoverScreen(
 ) {
     var genre by remember {
         mutableStateOf(app.discover.keys.firstOrNull() ?: app.interests.firstOrNull() ?: "Technology")
+    }
+    // loadGenre() ignores taps while another genre is loading, so remember the last pick
+    // and fetch it once the in-flight request finishes.
+    var pendingGenre by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(app.discoverLoading, pendingGenre) {
+        val target = pendingGenre
+        if (target != null && !app.discoverLoading && app.discover[target] == null) {
+            pendingGenre = null
+            app.loadGenre(target)
+        }
     }
     LaunchedEffect(app.discover.keys) {
         if (app.discover.isNotEmpty() && app.discover[genre] == null) {
@@ -93,7 +106,11 @@ fun DiscoverScreen(
                         selected = g == genre,
                         onClick = {
                             genre = g
-                            app.loadGenre(g)
+                            if (app.discoverLoading) {
+                                pendingGenre = g
+                            } else {
+                                app.loadGenre(g)
+                            }
                         },
                     )
                 }
@@ -106,7 +123,7 @@ fun DiscoverScreen(
                 title = "Top in $genre",
                 modifier = Modifier.padding(horizontal = 20.dp),
                 actionLabel = if (app.discoverLoading) "Loading…" else null,
-            ) { }
+            )
             Spacer(Modifier.height(12.dp))
         }
 
@@ -140,6 +157,7 @@ fun DiscoverScreen(
                     Box(
                         modifier = Modifier
                             .bouncyClickable(onClick = { app.loadGenre(genre, force = true) }, pressedScale = 0.94f)
+                            .semantics(mergeDescendants = true) { role = Role.Button }
                             .clip(RoundedCornerShape(14.dp))
                             .background(Palette.primary)
                             .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -207,6 +225,7 @@ private fun DiscoverRow(podcast: Podcast, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .bouncyClickable(onClick = onClick, pressedScale = 0.985f)
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

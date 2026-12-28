@@ -139,47 +139,29 @@ export default {
         }, 500);
       }
 
-      const audio = await fetchAudio(audioUrl, maxBytes);
-      const bytes = new Uint8Array(audio.bytes);
-      const totalBytes = audio.totalBytes > 0 ? audio.totalBytes : bytes.length;
-      const CHUNK_BYTES = 5 * 1024 * 1024;
-      const chunks = [];
-      for (let start = 0; start < bytes.length; start += CHUNK_BYTES) {
-        const end = Math.min(start + CHUNK_BYTES, bytes.length);
-        const offsetSec = duration > 0 ? (start / totalBytes) * duration : 0;
-        chunks.push({ data: bytes.subarray(start, end), offsetSec });
-      }
+      // Transcribe one contiguous prefix: Whisper's own timestamps are exact media times.
+      // Splitting a compressed MP3 by byte ranges and guessing offsets drifts on VBR audio
+      // (especially speech over background music), so never do byte-fraction offset math.
+      const safeMax = Math.min(maxBytes, 12 * 1024 * 1024);
+      const audio = await fetchAudio(audioUrl, safeMax);
 
-      // Transcribe chunks in parallel so long episodes finish well inside the client timeout.
-      const settled = await Promise.allSettled(chunks.map(async (chunk) => {
-        const input = {
-          audio: toBase64(chunk.data),
-          task: "transcribe",
-          return_timestamps: true,
-        };
-        if (language) input.language = language;
-        if (prompt) input.initial_prompt = prompt;
-        const result = await env.AI.run(MODEL, input);
-        return normalizeSegments(result).map((s) => ({
-          start: s.start + chunk.offsetSec,
-          end: s.end + chunk.offsetSec,
-          text: s.text,
-        }));
-      }));
-      const merged = settled
-        .filter((r) => r.status === "fulfilled")
-        .flatMap((r) => r.value)
-        .sort((a, b) => a.start - b.start);
-      if (merged.length === 0) {
-        const failed = settled.find((r) => r.status === "rejected");
-        const message = failed ? String(failed.reason?.message || failed.reason) : "Transcription came back empty";
+      const input = {
+        audio: toBase64(audio.bytes),
+        task: "transcribe",
+        return_timestamps: true,
+      };
+      if (language) input.language = language;
+      if (prompt) input.initial_prompt = prompt;
+
+      let result;
+      try {
+        result = await env.AI.run(MODEL, input);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
         return jsonResponse({ error: `Transcription failed: ${message}` }, 502);
       }
 
-      const body = renderTranscript(
-        { segments: merged, text: merged.map((s) => s.text).join(" ") },
-        format
-      );
+      const body = renderTranscript(result, format);
       if (!body || !body.trim()) {
         return jsonResponse({ error: "The transcription came back empty" }, 502);
       }

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -157,8 +159,12 @@ fun ConfettiBurst(
     particleCount: Int = 36,
 ) {
     val progress = remember { Animatable(0f) }
+    var lastTrigger by remember { mutableStateOf(trigger) }
 
     LaunchedEffect(trigger) {
+        // LaunchedEffect also runs on first composition; only burst when the trigger actually changes.
+        if (trigger == lastTrigger) return@LaunchedEffect
+        lastTrigger = trigger
         progress.snapTo(0f)
         progress.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
     }
