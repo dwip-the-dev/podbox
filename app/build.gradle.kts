@@ -14,8 +14,8 @@ android {
         applicationId = "com.dwip.podbox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (project.findProperty("podboxVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("podboxVersionName") as String?) ?: "1.0.0"
     }
 
     ndkVersion = "27.0.12077973"
@@ -75,6 +75,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dwip.podbox.AppState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -498,9 +499,15 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsCard(title = "Updates") {
+                UpdatesContent()
+            }
+        }
+
+        item {
             SettingsCard(title = "About") {
                 Text(
-                    text = "PodBox 1.0.0",
+                    text = "PodBox ${com.dwip.podbox.data.Updater.currentVersionName} (build ${com.dwip.podbox.data.Updater.currentVersionCode})",
                     style = MaterialTheme.typography.titleMedium,
                     color = Palette.text,
                 )
@@ -546,6 +553,98 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun UpdatesContent() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var available by remember { mutableStateOf<com.dwip.podbox.data.UpdateInfo?>(null) }
+    var apk by remember { mutableStateOf<java.io.File?>(null) }
+
+    Text(
+        text = "PodBox ${com.dwip.podbox.data.Updater.currentVersionName} · build ${com.dwip.podbox.data.Updater.currentVersionCode}",
+        style = MaterialTheme.typography.titleMedium,
+        color = Palette.text,
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = status ?: "Checks GitHub Releases for the newest build and installs it over this one.",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (status == null) Palette.textDim else Palette.primary,
+    )
+    available?.let { info ->
+        if (apk == null && !downloading) {
+            Spacer(Modifier.height(8.dp))
+            if (info.notes.isNotBlank()) {
+                Text(
+                    text = info.notes.lineSequence().filterNot { it.contains("versionCode") || it.contains("versionName") }.joinToString("\n").trim().take(300),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.textDim,
+                )
+            }
+        }
+    }
+    if (downloading) {
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            color = Palette.primary,
+            trackColor = Palette.muted,
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("Downloading update… ${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+    }
+    Spacer(Modifier.height(12.dp))
+    when {
+        apk != null -> PillButton(text = "Install update") {
+            val file = apk ?: return@PillButton
+            if (!com.dwip.podbox.data.Updater.install(context, file)) {
+                com.dwip.podbox.data.Updater.openInstallPermission(context)
+                status = "Allow installs from PodBox, then tap Install update again."
+            }
+        }
+        available != null -> PillButton(text = if (downloading) "Downloading…" else "Download & install") {
+            if (downloading) return@PillButton
+            val info = available ?: return@PillButton
+            downloading = true
+            progress = 0f
+            status = "Downloading ${info.versionName}…"
+            scope.launch {
+                val file = com.dwip.podbox.data.Updater.download(context, info) { p -> progress = p }
+                downloading = false
+                if (file != null) {
+                    apk = file
+                    status = "Update downloaded — tap Install update."
+                    if (!com.dwip.podbox.data.Updater.canInstall(context)) {
+                        com.dwip.podbox.data.Updater.openInstallPermission(context)
+                    }
+                } else {
+                    status = "Update download failed. Check your connection and try again."
+                }
+            }
+        }
+        else -> PillButton(text = if (checking) "Checking…" else "Check for updates") {
+            if (checking) return@PillButton
+            checking = true
+            status = "Checking for updates…"
+            scope.launch {
+                val info = runCatching { com.dwip.podbox.data.Updater.check() }.getOrNull()
+                checking = false
+                if (info == null) {
+                    status = "You're up to date."
+                } else {
+                    available = info
+                    status = "Update available: ${info.versionName}"
+                }
+            }
+        }
     }
 }
 
