@@ -47,6 +47,7 @@ object PlayerHub {
     val ui: StateFlow<PlayerUi> = _ui
 
     private var controller: MediaController? = null
+    private var pendingPlay: Episode? = null
     private var store: Store? = null
     private var appContext: Context? = null
     private var ticker: Job? = null
@@ -105,6 +106,10 @@ object PlayerHub {
                             sendSkipSilence(true)
                         }
                         _ui.value = _ui.value.copy(speed = savedSpeed)
+                        pendingPlay?.let { ep ->
+                            pendingPlay = null
+                            play(ep)
+                        }
                     }
                 } catch (_: Throwable) {
                 }
@@ -196,7 +201,8 @@ object PlayerHub {
 
     /** Puts an episode back on the mini player without starting playback. */
     fun restore(episode: Episode, positionMs: Long) {
-        if (_ui.value.episode != null) return
+        // A play requested while the controller was connecting already claimed the player.
+        if (_ui.value.episode != null || pendingPlay != null) return
         clearPendingSeek()
         endedEpisodeId = null
         nearEndMarkedId = null
@@ -210,7 +216,17 @@ object PlayerHub {
     }
 
     fun play(episode: Episode) {
-        val c = controller ?: return
+        val c = controller ?: run {
+            // MediaController still connecting after cold start: remember it and play once ready.
+            pendingPlay = episode
+            _ui.value = _ui.value.copy(
+                episode = episode,
+                positionMs = 0L,
+                durationMs = episode.durationSec * 1000,
+                isBuffering = true,
+            )
+            return
+        }
         val previous = _ui.value.episode
         if (previous?.id == episode.id && c.mediaItemCount > 0 && endedEpisodeId != episode.id) {
             toggle()
@@ -375,6 +391,7 @@ object PlayerHub {
     }
 
     fun stop() {
+        pendingPlay = null
         controller?.stop()
         saveProgress()
         clearPendingSeek()

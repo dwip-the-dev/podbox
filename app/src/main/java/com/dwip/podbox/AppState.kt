@@ -324,11 +324,16 @@ class AppState(context: Context) {
 
     fun isSubscribed(feedUrl: String): Boolean = subscriptions.any { it.feedUrl == feedUrl }
 
+    private var discoverJob: kotlinx.coroutines.Job? = null
+
     fun loadDiscover(force: Boolean = false) {
-        if (discoverLoading) return
+        if (!force && discoverLoading) return
         if (!force && discover.isNotEmpty()) return
+        // A forced reload (e.g. finishing onboarding with picked interests) supersedes any
+        // in-flight default load instead of being dropped.
+        if (force) discoverJob?.cancel()
         discoverLoading = true
-        scope.launch {
+        discoverJob = scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val map = mutableMapOf<String, List<Podcast>>()
