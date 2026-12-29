@@ -511,7 +511,10 @@ class AppState(context: Context) {
                     // Fallback: the Worker / Groq race, only when on-device produced nothing.
                     val remoteReady = onDeviceCues.isEmpty() &&
                         (!store.transcribeEndpoint.isNullOrBlank() || !store.transcribeKey.isNullOrBlank())
-                    if (remoteReady && transcriptEpisode?.id == episode.id) transcriptStatus = "Generating synced captions with Cloudflare…"                    val generated = if (onDeviceCues.isNotEmpty()) onDeviceCues else if (remoteReady) Transcripts.generate(
+                    if (remoteReady && transcriptEpisode?.id == episode.id) {
+                        transcriptStatus = "Generating synced captions with Cloudflare…"
+                    }
+                    val generated = if (onDeviceCues.isNotEmpty()) onDeviceCues else if (remoteReady) Transcripts.generate(
                         episode = episode,
                         serverBase = store.transcribeEndpoint,
                         apiKey = store.transcribeKey,

@@ -374,11 +374,14 @@ object Net {
     }
 
     private fun charsetFrom(contentType: String?): Charset {
+        if (contentType.isNullOrBlank()) return Charsets.UTF_8
+        val idx = contentType.indexOf("charset=", ignoreCase = true)
+        if (idx < 0) return Charsets.UTF_8
         val name = contentType
-            ?.substringAfter("charset=", ignoreCase = true)
-            ?.substringBefore(';')
-            ?.trim()
-            ?.removeSurrounding("\"")
-        return name?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
+            .substring(idx + "charset=".length)
+            .substringBefore(';')
+            .trim()
+            .removeSurrounding("\"")
+        return runCatching { Charset.forName(name) }.getOrNull() ?: Charsets.UTF_8
     }
 }
