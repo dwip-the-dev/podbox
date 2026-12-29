@@ -56,6 +56,9 @@ fun DiscoverScreen(
     var genre by remember {
         mutableStateOf(app.discover.keys.firstOrNull() ?: app.interests.firstOrNull() ?: "Technology")
     }
+    // Tracks whether the user has explicitly picked a genre, so the auto-pick below
+    // never overrides an intentional (possibly still-loading or empty) selection.
+    var userSelected by remember { mutableStateOf(false) }
     // loadGenre() ignores taps while another genre is loading, so remember the last pick
     // and fetch it once the in-flight request finishes.
     var pendingGenre by remember { mutableStateOf<String?>(null) }
@@ -68,7 +71,7 @@ fun DiscoverScreen(
     }
     LaunchedEffect(app.discover.keys) {
         // Only auto-pick a genre when the user hasn't actively chosen one and nothing is loading.
-        if (app.discover.isNotEmpty() && app.discover[genre] == null && pendingGenre == null && !app.discoverLoading) {
+        if (!userSelected && app.discover.isNotEmpty() && app.discover[genre] == null && pendingGenre == null && !app.discoverLoading) {
             genre = app.discover.keys.firstOrNull() ?: genre
         }
     }
@@ -106,6 +109,7 @@ fun DiscoverScreen(
                         label = g,
                         selected = g == genre,
                         onClick = {
+                            userSelected = true
                             genre = g
                             if (app.discoverLoading) {
                                 pendingGenre = g

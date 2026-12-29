@@ -34,6 +34,7 @@ class Store(context: Context) {
     }
 
     fun subscribe(podcast: Podcast): List<Podcast> {
+        if (podcast.feedUrl.isBlank()) return subscriptions()
         val current = subscriptions().toMutableList()
         if (current.none { it.feedUrl == podcast.feedUrl }) {
             current.add(0, podcast)
@@ -43,6 +44,7 @@ class Store(context: Context) {
     }
 
     fun unsubscribe(podcast: Podcast): List<Podcast> {
+        if (podcast.feedUrl.isBlank()) return subscriptions()
         val current = subscriptions().filterNot { it.feedUrl == podcast.feedUrl }
         saveSubscriptions(current)
         return current
@@ -52,9 +54,13 @@ class Store(context: Context) {
 
     // -------------------------------------------------------------- progress
 
-    fun progressFor(episodeId: String): Long = prefs.getLong("progress_$episodeId", 0L)
+    fun progressFor(episodeId: String): Long {
+        if (episodeId.isBlank()) return 0L
+        return prefs.getLong("progress_$episodeId", 0L)
+    }
 
     fun setProgress(episodeId: String, ms: Long) {
+        if (episodeId.isBlank()) return
         prefs.edit().putLong("progress_$episodeId", ms).apply()
     }
 
@@ -226,11 +232,13 @@ class Store(context: Context) {
     // -------------------------------------------------------------- bookmarks
 
     fun bookmarks(episodeId: String): List<Long> {
+        if (episodeId.isBlank()) return emptyList()
         val raw = prefs.getString("bookmarks_$episodeId", null) ?: return emptyList()
         return raw.split(",").mapNotNull { it.trim().toLongOrNull() }.sorted()
     }
 
     fun addBookmark(episodeId: String, positionMs: Long, episode: Episode? = null): List<Long> {
+        if (episodeId.isBlank()) return emptyList()
         val next = (bookmarks(episodeId) + positionMs).distinct().sorted()
         val editor = prefs.edit().putString("bookmarks_$episodeId", next.joinToString(","))
         if (episode != null) editor.putString("bookmark_ep_$episodeId", episode.toJson().toString())
@@ -239,6 +247,7 @@ class Store(context: Context) {
     }
 
     fun removeBookmark(episodeId: String, positionMs: Long): List<Long> {
+        if (episodeId.isBlank()) return emptyList()
         val next = bookmarks(episodeId).filterNot { it == positionMs }
         val editor = prefs.edit().putString("bookmarks_$episodeId", next.joinToString(","))
         if (next.isEmpty()) editor.remove("bookmark_ep_$episodeId")

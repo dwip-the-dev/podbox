@@ -88,8 +88,8 @@ data class Episode(
                 title = o.optString("title", "Episode").trim().ifBlank { "Episode" },
                 description = o.optString("description").trim().ifBlank { null },
                 audioUrl = audio,
-                pubDate = o.optLong("pubDate", 0L),
-                durationSec = o.optLong("durationSec", 0L),
+                pubDate = o.optLong("pubDate", 0L).coerceAtLeast(0L),
+                durationSec = o.optLong("durationSec", 0L).coerceAtLeast(0L),
                 transcripts = refs,
                 chaptersUrl = o.optString("chaptersUrl").trim().ifBlank { null },
             )

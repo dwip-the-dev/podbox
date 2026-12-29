@@ -413,7 +413,7 @@ fun PlayerScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, ep.title)
                                 putExtra(Intent.EXTRA_TEXT, "${ep.title} — ${ep.podcastTitle}\n${ep.audioUrl}")
                             }
-                            context.startActivity(Intent.createChooser(send, "Share episode"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share episode")) }
                             menuOpen = false
                         }
                     }
@@ -609,7 +609,9 @@ private fun MainBody(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val size = minOf(maxWidth - 16.dp, maxHeight - 12.dp).coerceAtLeast(80.dp).coerceAtMost(maxWidth - 16.dp)
+            val maxW = (maxWidth - 16.dp).coerceAtLeast(80.dp)
+            val maxH = (maxHeight - 12.dp).coerceAtLeast(80.dp)
+            val size = minOf(maxW, maxH).coerceAtMost(maxW)
             Box(
                 modifier = Modifier
                     .size(size)
@@ -1069,13 +1071,18 @@ private fun PlayerBottomSheet(
                 .height(sheetHeight)
                 .navigationBarsPadding()
                 // Swipe up on the bar opens full-screen transcription; no downward player drag.
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, dragAmount ->
-                        if (dragAmount < -18f && !expanded) {
-                            onTab(SheetTab.TRANSCRIPT)
-                            change.consume()
-                        }
-                    }
+                .pointerInput(expanded, onTab) {
+                    var totalDrag = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            totalDrag += dragAmount
+                            if (totalDrag < -18f && !expanded) {
+                                onTab(SheetTab.TRANSCRIPT)
+                                change.consume()
+                            }
+                        },
+                    )
                 },
         ) {
             Box(
@@ -1154,14 +1161,19 @@ private fun FullScreenTranscript(
                 .fillMaxWidth()
                 .height(52.dp)
                 .padding(horizontal = 12.dp)
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, dragAmount ->
-                        // Swipe down on the transcription bar closes the transcription view.
-                        if (dragAmount > 18f) {
-                            onClose()
-                            change.consume()
-                        }
-                    }
+                .pointerInput(onClose) {
+                    var totalDrag = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { totalDrag = 0f },
+                        onVerticalDrag = { change, dragAmount ->
+                            totalDrag += dragAmount
+                            // Swipe down on the transcription bar closes the transcription view.
+                            if (totalDrag > 18f) {
+                                onClose()
+                                change.consume()
+                            }
+                        },
+                    )
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1621,7 +1633,7 @@ private fun rememberAudioDevices(): List<AudioOutputDevice> {
             addAction(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(android.bluetooth.BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED)
         }
-        runCatching { context.registerReceiver(receiver, filter) }
+        runCatching { androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED) }
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
     return devices

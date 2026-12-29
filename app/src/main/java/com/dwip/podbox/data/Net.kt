@@ -66,7 +66,7 @@ object Net {
             }
             val code = conn.responseCode
             if (code in 300..399) {
-                val location = conn.getHeaderField("Location")
+                val location = conn.getHeaderField("Location")?.trim()
                 conn.disconnect()
                 if (location.isNullOrBlank()) return null
                 current = URL(URL(current), location).toString()
@@ -99,7 +99,6 @@ object Net {
         if (runCatching { java.net.URL(url).protocol }.getOrNull()?.lowercase() !in setOf("http", "https")) return@withContext false
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".part")
-        var ignoreRange = false
         for (attempt in 0 until 5) {
             currentCoroutineContext().ensureActive()
             var conn: HttpURLConnection? = null
@@ -116,11 +115,11 @@ object Net {
                         useCaches = false
                         setRequestProperty("User-Agent", UA)
                         setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
-                        if (existing > 0 && !ignoreRange) setRequestProperty("Range", "bytes=$existing-")
+                        if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
                     }
                     val code = conn.responseCode
                     if (code in 300..399) {
-                        val location = conn.getHeaderField("Location")
+                        val location = conn.getHeaderField("Location")?.trim()
                         conn.disconnect()
                         conn = null
                         if (location.isNullOrBlank()) return@withContext false
@@ -136,7 +135,6 @@ object Net {
                     // The partial file no longer matches the resource; restart without Range.
                     tmp.delete()
                     existing = 0L
-                    ignoreRange = true
                     continue
                 }
                 if (c.responseCode !in 200..299) return@withContext false
@@ -146,7 +144,6 @@ object Net {
                 var appending = c.responseCode == 206 && existing > 0 &&
                     (rangeStart == null || rangeStart == existing)
                 if (!appending) {
-                    if (rangeStart != null && rangeStart != existing) ignoreRange = true
                     tmp.delete()
                     existing = 0L
                 }
@@ -216,7 +213,7 @@ object Net {
                 val active = conn ?: return@withContext false
                 val code = active.responseCode
                 if (code in 300..399) {
-                    val location = active.getHeaderField("Location")
+                    val location = active.getHeaderField("Location")?.trim()
                     active.disconnect()
                     conn = null
                     if (location.isNullOrBlank()) return@withContext false
@@ -262,6 +259,7 @@ object Net {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
+            File(target.parentFile, target.name + ".part").delete()
             false
         } finally {
             conn?.disconnect()
@@ -340,12 +338,12 @@ object Net {
                             out.write(buffer, 0, read)
                         }
                     }
-                    out.write("\r\n--$boundary--\r\n".toByteArray())
+                    out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
                     out.flush()
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {
-                    val location = conn.getHeaderField("Location")
+                    val location = conn.getHeaderField("Location")?.trim()
                     conn.disconnect()
                     conn = null
                     if (location.isNullOrBlank()) return@withContext null
@@ -355,7 +353,7 @@ object Net {
                     continue
                 }
                 if (code !in 200..299) return@withContext null
-                return@withContext conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+                return@withContext conn.inputStream.bufferedReader(charsetFrom(conn.contentType)).use(BufferedReader::readText)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {

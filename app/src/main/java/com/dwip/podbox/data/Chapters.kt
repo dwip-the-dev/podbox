@@ -9,6 +9,7 @@ object Chapters {
 
     /** Loads chapters from a podcast:chapters JSON URL. Returns an empty list on any failure. */
     suspend fun load(url: String): List<Chapter> {
+        if (url.isBlank()) return emptyList()
         val body = Net.getText(url) ?: return emptyList()
         return parse(body)
     }
@@ -16,7 +17,7 @@ object Chapters {
     fun parse(body: String): List<Chapter> {
         val out = mutableListOf<Chapter>()
         try {
-            val root = JSONObject(body)
+            val root = JSONObject(body.trim())
             val arr = root.optJSONArray("chapters") ?: return emptyList()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -24,7 +25,7 @@ object Chapters {
                 val startRaw = if (o.has("startTime")) o.opt("startTime") else if (o.has("start")) o.opt("start") else null
                 val start = when (startRaw) {
                     is Number -> startRaw.toDouble()
-                    is String -> startRaw.trim().toDoubleOrNull() ?: 0.0
+                    is String -> parseStartSeconds(startRaw.trim())
                     else -> 0.0
                 }
                 val title = o.optString("title").trim().ifBlank { "Chapter ${i + 1}" }
@@ -36,6 +37,17 @@ object Chapters {
             return emptyList()
         }
         return out.sortedBy { it.startMs }
+    }
+
+    private fun parseStartSeconds(raw: String): Double {
+        if (raw.isBlank()) return 0.0
+        raw.toDoubleOrNull()?.let { return it }
+        if (raw.contains(':')) {
+            var total = 0.0
+            for (part in raw.split(':')) total = total * 60 + (part.trim().toDoubleOrNull() ?: 0.0)
+            return total
+        }
+        return 0.0
     }
 
     /** Index of the chapter that contains [positionMs], or -1. */

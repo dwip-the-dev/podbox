@@ -80,6 +80,7 @@ object Updater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, "podbox-${info.versionCode}.apk")
         if (target.exists() && target.length() > 1_000_000L) {
+            File(dir, target.name + ".part").delete()
             onProgress(1f)
             return target
         }

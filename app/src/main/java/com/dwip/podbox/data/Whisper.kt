@@ -51,7 +51,7 @@ object Whisper {
             context.assets.open(ASSET_PATH).use { input ->
                 tmp.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
             }
-            if (tmp.length() <= 1_000_000L) {
+            if (tmp.length() <= 1_000_000L || (expectedSize > 0 && tmp.length() != expectedSize)) {
                 tmp.delete()
                 return null
             }
@@ -61,6 +61,7 @@ object Whisper {
         }.getOrNull()
     }
 
+    @Synchronized
     private fun openHandle(context: Context): Long {
         if (handle != 0L) return handle
         val model = ensureModel(context) ?: return 0L
@@ -69,6 +70,7 @@ object Whisper {
         return handle
     }
 
+    @Synchronized
     fun release() {
         if (busy.get()) return
         if (handle != 0L) {

@@ -60,8 +60,8 @@ object PlayerHub {
     var onPlayedChanged: ((String, Boolean) -> Unit)? = null
 
     fun init(context: Context, store: Store) {
-        if (controller != null) return
         this.store = store
+        if (controller != null || appContext != null) return
 
         val appContext = context.applicationContext
         this.appContext = appContext
@@ -209,7 +209,7 @@ object PlayerHub {
         lastPeriodicSave = 0L
         _ui.value = _ui.value.copy(
             episode = episode,
-            positionMs = positionMs.coerceIn(0L, episode.durationSec * 1000L),
+            positionMs = positionMs.coerceIn(0L, if (episode.durationSec > 0L) episode.durationSec * 1000L else Long.MAX_VALUE),
             durationMs = episode.durationSec * 1000,
             isPlaying = false,
         )
@@ -250,7 +250,8 @@ object PlayerHub {
         val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(episode.audioUrl)
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
-        val resumeAt = (store?.progressFor(episode.id) ?: 0L).coerceIn(0L, episode.durationSec * 1000L)
+        val maxResume = if (episode.durationSec > 0L) episode.durationSec * 1000L else Long.MAX_VALUE
+        val resumeAt = (store?.progressFor(episode.id) ?: 0L).coerceIn(0L, maxResume)
         if (resumeAt > 5_000) {
             c.seekTo(resumeAt)
             pendingSeek(resumeAt)
@@ -266,6 +267,7 @@ object PlayerHub {
         clearPendingSeek()
         endedEpisodeId = null
         nearEndMarkedId = null
+        lastPeriodicSave = 0L
         _ui.value = _ui.value.copy(error = null, isBuffering = true)
         val local = appContext?.let { ctx ->
             Downloads.fileFor(ctx, ep.id).takeIf { it.exists() && it.length() > 1024 }
@@ -273,7 +275,8 @@ object PlayerHub {
         val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(ep.audioUrl)
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
-        val resumeAt = (store?.progressFor(ep.id) ?: 0L).coerceIn(0L, ep.durationSec * 1000L)
+        val maxResumeEp = if (ep.durationSec > 0L) ep.durationSec * 1000L else Long.MAX_VALUE
+        val resumeAt = (store?.progressFor(ep.id) ?: 0L).coerceIn(0L, maxResumeEp)
         if (resumeAt > 5_000) {
             c.seekTo(resumeAt)
             pendingSeek(resumeAt)
@@ -288,6 +291,10 @@ object PlayerHub {
         if (c.mediaItemCount == 0 && ep != null) {
             // Save where we were before wiping the loaded episode from the UI.
             saveProgress()
+            clearPendingSeek()
+            endedEpisodeId = null
+            nearEndMarkedId = null
+            lastPeriodicSave = 0L
             _ui.value = _ui.value.copy(episode = null)
             play(ep)
             return
@@ -470,10 +477,11 @@ object PlayerHub {
     }
 
     fun cancelSleepTimer() {
+        val wasFading = fadingForSleep
         sleepJob?.cancel()
         sleepJob = null
         fadingForSleep = false
-        runCatching { controller?.volume = volumeBeforeSleep }
+        if (wasFading) runCatching { controller?.volume = volumeBeforeSleep }
         _ui.value = _ui.value.copy(sleepEndsAtMs = 0L)
     }
 

@@ -298,6 +298,7 @@ fun SettingsScreen(
                         onCheckedChange = {
                             skipSilence = it
                             app.store.skipSilence = it
+                            app.notifySettingsChanged()
                             com.dwip.podbox.play.PlayerHub.setSkipSilence(it)
                         },
                         colors = SwitchDefaults.colors(
@@ -420,6 +421,7 @@ fun SettingsScreen(
                         onCheckedChange = {
                             autoDl = it
                             app.store.autoDownload = it
+                            app.notifySettingsChanged()
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Palette.onPrimary,
@@ -545,6 +547,7 @@ fun SettingsScreen(
                 androidx.compose.material3.TextButton(onClick = {
                     confirmClear = false
                     app.clearAllData()
+                    app.reloadFromStore()
                     storageTick++
                     nameSaved = false
                     endpointSaved = false
@@ -623,7 +626,7 @@ private fun UpdatesContent() {
             progress = 0f
             status = "Downloading ${info.versionName}…"
             scope.launch {
-                val file = com.dwip.podbox.data.Updater.download(context, info) { p -> progress = p }
+                val file = com.dwip.podbox.data.Updater.download(context, info) { p -> scope.launch { progress = p } }
                 downloading = false
                 if (file != null) {
                     apk = file

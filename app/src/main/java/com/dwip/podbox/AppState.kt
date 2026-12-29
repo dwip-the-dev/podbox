@@ -307,7 +307,7 @@ class AppState(context: Context) {
                         .forEach { download(it) }
                 }
             } finally {
-                feedLoading = false
+                if (refreshJob === coroutineContext[kotlinx.coroutines.Job]) feedLoading = false
             }
         }
     }
@@ -347,7 +347,7 @@ class AppState(context: Context) {
                 }
                 if (result.isNotEmpty()) discover = result
             } finally {
-                discoverLoading = false
+                if (discoverJob === coroutineContext[kotlinx.coroutines.Job]) discoverLoading = false
             }
         }
     }
@@ -430,7 +430,7 @@ class AppState(context: Context) {
                     detailLoading = false
                 }
             } finally {
-                if (detailPodcast?.feedUrl == podcast.feedUrl) detailLoading = false
+                if (detailJob === coroutineContext[kotlinx.coroutines.Job] && detailPodcast?.feedUrl == podcast.feedUrl) detailLoading = false
             }
         }
     }
@@ -473,6 +473,7 @@ class AppState(context: Context) {
         transcriptLoading = true
 
         transcriptJob = scope.launch {
+            try {
             val captionDir = java.io.File(appContext.filesDir, "captions")
             val ramCache = transcriptCache[episode.id]
             val cached = ramCache?.takeIf { it.isNotEmpty() } ?: withContext(Dispatchers.IO) {
@@ -549,6 +550,12 @@ class AppState(context: Context) {
                 }
                 transcriptStatus = null
                 transcriptLoading = false
+            }
+            } finally {
+                if (transcriptJob === coroutineContext[kotlinx.coroutines.Job] && transcriptEpisode?.id == episode.id) {
+                    transcriptLoading = false
+                    transcriptStatus = null
+                }
             }
         }
     }
@@ -649,7 +656,7 @@ class AppState(context: Context) {
         }
         val current = PlayerHub.ui.value.episode
         val pool = latestEpisodes
-        if (pool.isEmpty()) return
+        if (pool.size <= 1) return
         val idx = pool.indexOfFirst { it.id == current?.id }
         play(pool[(idx + 1).mod(pool.size)])
     }

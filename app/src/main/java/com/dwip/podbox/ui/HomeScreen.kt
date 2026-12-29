@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,8 +87,14 @@ fun HomeScreen(
                 it.title.contains(chip, ignoreCase = true)
         }.distinctBy { it.feedUrl }.take(30)
     }
+    // Keep the selected mood chip in sync with the available chips so a stale pick
+    // (e.g. after interests change) can't leave a dangling "Top in ..." section.
+    LaunchedEffect(chipNames) {
+        if (selectedChip != null && selectedChip !in chipNames) selectedChip = null
+    }
+
     val upNext = playerUi.episode ?: app.store.lastEpisode() ?: episodes.firstOrNull()
-    val continueEpisodes = remember(episodes, playerUi.episode) {
+    val continueEpisodes = remember(episodes, playerUi.episode, playerUi.positionMs) {
         val fromSubs = episodes.filter { app.store.progressFor(it.id) > 0 }
         val last = playerUi.episode ?: app.store.lastEpisode()
         val combined = mutableListOf<Episode>()
@@ -280,15 +287,24 @@ fun HomeScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                if (episodes.isEmpty() && app.subscriptions.isEmpty() && !app.feedLoading) {
+                if (episodes.isEmpty() && !app.feedLoading) {
                     item {
-                        EmptyStateCard(
-                            title = "Nothing to play yet",
-                            body = "Follow a few shows and your latest episodes will land here.",
-                            actionLabel = "Search podcasts",
-                            onAction = onGoSearch,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
+                        if (app.subscriptions.isEmpty()) {
+                            EmptyStateCard(
+                                title = "Nothing to play yet",
+                                body = "Follow a few shows and your latest episodes will land here.",
+                                actionLabel = "Search podcasts",
+                                onAction = onGoSearch,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "Couldn't load episodes. Pull to refresh.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Palette.textDim,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -351,6 +367,7 @@ private fun TopPickCard(
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
             .bouncyClickable(onClick = onClick, pressedScale = 0.96f)
+            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = episode.title }
     ) {
         if (!episode.podcastArtwork.isNullOrBlank()) {
             AsyncImage(
@@ -415,6 +432,7 @@ private fun PodcastListRow(
         modifier = modifier
             .fillMaxWidth()
             .bouncyClickable(onClick = onClick, pressedScale = 0.985f)
+            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = podcast.title }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

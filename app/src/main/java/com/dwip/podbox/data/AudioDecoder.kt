@@ -88,7 +88,7 @@ object AudioDecoder {
             var carry = 0f
             var inputDone = false
             var outputDone = false
-            var lastReport = -1L
+            var lastReport = -1_000_000L
 
             while (!outputDone) {
                 if (isCancelled()) return false

@@ -79,29 +79,40 @@ object Downloads {
             if (jobs[episode.id]?.isActive == true) return
             jobs[episode.id] = scope.launch {
                 val myJob = coroutineContext[Job]
-                update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
                 val target = fileFor(appContext, episode.id)
                 var lastShown = -1
-                val ok = Net.downloadToFile(episode.audioUrl, target) { progress ->
-                    update(episode.id) { it.copy(progress = progress, status = DownloadStatus.RUNNING) }
-                    val pct = (progress * 100).toInt()
-                    if (pct - lastShown >= 5) {
-                        lastShown = pct
-                        notifyProgress(appContext, episode, progress)
+                try {
+                    update(episode.id) { it.copy(status = DownloadStatus.RUNNING) }
+                    val ok = Net.downloadToFile(episode.audioUrl, target) { progress ->
+                        update(episode.id) { it.copy(progress = progress, status = DownloadStatus.RUNNING) }
+                        val pct = (progress * 100).toInt()
+                        if (pct - lastShown >= 5) {
+                            lastShown = pct
+                            notifyProgress(appContext, episode, progress)
+                        }
                     }
-                }
-                if (myJob?.isActive != true) return@launch
-                if (ok) {
-                    update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
-                    notifyDone(appContext, episode)
-                    onDone(episode)
-                } else {
-                    update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
-                    if (target.exists()) target.delete()
-                    notifyFailed(appContext, episode)
-                }
-                synchronized(jobs) {
-                    if (jobs[episode.id] === myJob) jobs.remove(episode.id)
+                    if (myJob?.isActive != true) return@launch
+                    if (ok) {
+                        update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+                        notifyDone(appContext, episode)
+                        onDone(episode)
+                    } else {
+                        update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
+                        if (target.exists()) target.delete()
+                        notifyFailed(appContext, episode)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    if (myJob?.isActive == true) {
+                        update(episode.id) { it.copy(status = DownloadStatus.FAILED) }
+                        if (target.exists()) target.delete()
+                        notifyFailed(appContext, episode)
+                    }
+                } finally {
+                    synchronized(jobs) {
+                        if (jobs[episode.id] === myJob) jobs.remove(episode.id)
+                    }
                 }
             }
         }
@@ -115,7 +126,10 @@ object Downloads {
             File(it.filesDir, "audio/${episodeId.hashCode()}.bin.part").delete()
             clearNotification(it, episodeId)
         }
-        update(episodeId) { it.copy(status = DownloadStatus.FAILED, progress = 0f) }
+        val current = _states.value[episodeId]
+        if (current?.status != DownloadStatus.DONE) {
+            update(episodeId) { it.copy(status = DownloadStatus.FAILED, progress = 0f) }
+        }
     }
 
     fun remove(context: Context, episodeId: String) {

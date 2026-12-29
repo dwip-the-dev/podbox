@@ -282,7 +282,7 @@ fun LibraryScreen(
                             },
                             pressedScale = 0.985f,
                         )
-                        .semantics(mergeDescendants = true) { role = Role.Button }
+                        .semantics(mergeDescendants = false) { role = Role.Button }
                         .padding(horizontal = 20.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -307,7 +307,7 @@ fun LibraryScreen(
                         contentDescription = "Remove bookmark",
                         tint = Palette.textFaint,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable { app.removeBookmark(ep.id, ms); bookmarkRevision++ }
                             .semantics(mergeDescendants = true) { role = Role.Button }

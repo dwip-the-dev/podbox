@@ -31,12 +31,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -47,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.dwip.podbox.AppState
 import com.dwip.podbox.data.Podcast
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(
@@ -55,13 +59,28 @@ fun SearchScreen(
     onOpenPodcast: (Podcast) -> Unit,
 ) {
     var query by remember { mutableStateOf(app.searchQuery) }
+    val scope = rememberCoroutineScope()
+    var debounceJob by remember { mutableStateOf<Job?>(null) }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(query) {
+    fun scheduleSearch(immediate: Boolean) {
+        debounceJob?.cancel()
         app.updateSearchQuery(query)
-        if (query.trim().length >= 2) {
-            delay(350)
+        if (immediate || query.trim().length < 2) {
             app.runSearch()
         } else {
+            debounceJob = scope.launch {
+                delay(350)
+                app.runSearch()
+            }
+        }
+    }
+
+    // Initial search for a persisted query, cancellable by typing.
+    LaunchedEffect(Unit) {
+        debounceJob = scope.launch {
+            app.updateSearchQuery(query)
+            if (query.trim().length >= 2) delay(350)
             app.runSearch()
         }
     }
@@ -96,7 +115,10 @@ fun SearchScreen(
                     Spacer(Modifier.width(12.dp))
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { new ->
+                            query = new
+                            scheduleSearch(false)
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .semantics { contentDescription = "Search podcasts" },
@@ -107,7 +129,10 @@ fun SearchScreen(
                             imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                         ),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                            onSearch = { app.runSearch() },
+                            onSearch = {
+                                scheduleSearch(true)
+                                keyboardController?.hide()
+                            },
                         ),
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
@@ -121,7 +146,12 @@ fun SearchScreen(
                         },
                     )
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = ""; app.updateSearchQuery("") }, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = {
+                            debounceJob?.cancel()
+                            query = ""
+                            app.updateSearchQuery("")
+                            app.runSearch()
+                        }, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Clear",
@@ -156,9 +186,23 @@ fun SearchScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     LazyRowOfSuggestions { suggestion ->
+                        debounceJob?.cancel()
                         query = suggestion
+                        app.updateSearchQuery(suggestion)
+                        app.runSearch()
                     }
                 }
+            }
+        }
+
+        if (!app.searching && query.trim().length == 1) {
+            item {
+                Text(
+                    text = "Type at least 2 characters to search.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.textDim,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
             }
         }
 

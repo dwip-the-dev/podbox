@@ -117,8 +117,7 @@ export default {
         `https://podbox-transcribe.internal/cache?url=${encodeURIComponent(audioUrl)}` +
         `&format=${encodeURIComponent(format)}` +
         `&lang=${encodeURIComponent(language || "")}` +
-        `&prompt=${encodeURIComponent(prompt || "")}` +
-        `&duration=${encodeURIComponent(duration)}`,
+        `&prompt=${encodeURIComponent(prompt || "")}`,
         { method: "GET" }
       );
       const cache = caches.default;
@@ -149,7 +148,6 @@ export default {
       const input = {
         audio: toBase64(audio.bytes),
         task: "transcribe",
-        return_timestamps: true,
       };
       if (language) input.language = language;
       if (prompt) input.initial_prompt = prompt;
@@ -229,7 +227,8 @@ async function fetchAudio(audioUrl, maxBytes) {
           "range": `bytes=0-${maxBytes - 1}`,
         },
       });
-      if (response.status >= 300 && response.status < 400) {
+      if (response.status === 301 || response.status === 302 || response.status === 303
+          || response.status === 307 || response.status === 308) {
         const location = response.headers.get("location");
         if (!location) throw new Error(`Could not fetch audio (${response.status})`);
         current = new URL(location, current).toString();

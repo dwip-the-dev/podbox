@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.TextStyle
@@ -120,7 +121,7 @@ fun formatClock(ms: Long): String {
 
 fun formatRelative(ms: Long): String {
     if (ms <= 0) return ""
-    val diff = System.currentTimeMillis() - ms
+    val diff = (System.currentTimeMillis() - ms).coerceAtLeast(0L)
     val days = diff / 86_400_000L
     return when {
         days <= 0 -> "Today"
@@ -333,7 +334,8 @@ fun ProfileAvatar(
     modifier: Modifier = Modifier,
 ) {
     val shape = CircleShape
-    if (!photoPath.isNullOrBlank()) {
+    val hasPhoto = !photoPath.isNullOrBlank() && java.io.File(photoPath).exists()
+    if (hasPhoto) {
         Box(
             modifier = modifier
                 .size(size.dp)
@@ -357,7 +359,7 @@ fun ProfileAvatar(
 fun PlayCircleButton(
     isPlaying: Boolean,
     onClick: () -> Unit,
-    size: Int = 44,
+    size: Int = 48,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -542,7 +544,7 @@ fun EpisodeRow(
                         Downloads.isDownloaded(context, episode.id)
                     val running = downloadState?.status == DownloadStatus.RUNNING ||
                         downloadState?.status == DownloadStatus.QUEUED
-                    IconButton(onClick = onDownload, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = onDownload, modifier = Modifier.size(48.dp)) {
                         when {
                             running -> CircularProgressIndicator(
                                 progress = { (downloadState?.progress ?: 0f).coerceIn(0f, 1f) },
@@ -567,10 +569,10 @@ fun EpisodeRow(
                 }
                 val moreAction = onMore ?: onQueue
                 if (moreAction != null) {
-                    IconButton(onClick = moreAction, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = moreAction, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "More actions",
+                            contentDescription = if (onMore != null) "More actions" else "Remove from queue",
                             tint = Palette.textFaint,
                         )
                     }
@@ -629,6 +631,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 },
             )
             .bouncyClickable(onClick = onOpen, pressedScale = 0.985f)
+            .semantics(mergeDescendants = false) { role = Role.Button; contentDescription = "Open player" }
     ) {
         Column {
             Row(
@@ -672,7 +675,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 }
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f)
                         .semantics(mergeDescendants = true) { role = Role.Button },
@@ -726,6 +729,10 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
         if (dragPosition == null) {
             pillIndex.animateTo(selectedIndex.toFloat(), settle)
         }
+    }
+    // Keep the drag state from surviving a programmatic tab change (back gesture, deep link, etc.).
+    LaunchedEffect(current) {
+        dragPosition = null
     }
 
     BoxWithConstraints(
@@ -807,7 +814,7 @@ fun PodBoxBottomBar(current: PodBoxTab, onSelect: (PodBoxTab) -> Unit, backdrop:
                             .weight(1f)
                             .fillMaxHeight()
                             .bouncyClickable(onClick = { onSelect(tab) }, pressedScale = 0.93f)
-                            .semantics(mergeDescendants = true) { role = Role.Tab },
+                            .semantics(mergeDescendants = true) { role = Role.Tab; selected = active },
                     ) {
                         Icon(
                             imageVector = tab.icon,

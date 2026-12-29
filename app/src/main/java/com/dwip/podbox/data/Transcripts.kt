@@ -76,26 +76,32 @@ object Transcripts {
         val jobs = mutableListOf<Job>()
         if (hasWorker) {
             jobs += launch(Dispatchers.IO) {
-                val cues = server(episode, serverBase)
-                if (cues.isNotEmpty()) channel.send(cues)
+                runCatching {
+                    val cues = server(episode, serverBase)
+                    if (cues.isNotEmpty()) channel.trySend(cues)
+                }
             }
         }
         if (hasGroq) {
             jobs += launch(Dispatchers.IO) {
-                // Small phone-side slice so the Cloudflare Worker (server-side fetch) usually wins first.
-                val cues = transcribeRemotely(
-                    audioUrl = episode.audioUrl,
-                    apiKey = apiKey ?: "",
-                    workDir = workDir,
-                    durationSec = episode.durationSec,
-                )
-                if (cues.isNotEmpty()) channel.send(cues)
+                runCatching {
+                    // Small phone-side slice so the Cloudflare Worker (server-side fetch) usually wins first.
+                    val cues = transcribeRemotely(
+                        audioUrl = episode.audioUrl,
+                        apiKey = apiKey ?: "",
+                        workDir = workDir,
+                        durationSec = episode.durationSec,
+                    )
+                    if (cues.isNotEmpty()) channel.trySend(cues)
+                }
             }
         }
         if (onDevice != null) {
             jobs += launch(Dispatchers.IO) {
-                val cues = runCatching { onDevice() }.getOrDefault(emptyList())
-                if (cues.isNotEmpty()) channel.send(cues)
+                runCatching {
+                    val cues = onDevice()
+                    if (cues.isNotEmpty()) channel.trySend(cues)
+                }
             }
         }
         // Sentinel returns an empty list once all providers finish with nothing, so the UI never hangs.
@@ -312,7 +318,7 @@ object Transcripts {
         var i = 0
         while (i < lines.size) {
             val line = lines[i].trim()
-            if (line.contains("-->")) {
+            if (line.contains("-->") && line.substringBefore("-->").trim().any { it.isDigit() }) {
                 val times = line.split("-->")
                 if (times.size == 2) {
                     val start = parseTime(times[0])
@@ -361,8 +367,8 @@ object Transcripts {
                     val end = endRaw ?: (start + 2.5)
                     val text = s.optString("text").ifBlank { s.optString("body") }
                     if (text.isBlank()) continue
-                    val startMs = (start * 1000).toLong()
-                    var endMs = (end * 1000).toLong()
+                    val startMs = Math.round(start * 1000.0)
+                    var endMs = Math.round(end * 1000.0)
                     if (endMs <= startMs) endMs = startMs + 2500L
                     out.add(
                         Cue(
@@ -400,7 +406,7 @@ object Transcripts {
             }
             else -> seconds = s.toDoubleOrNull() ?: 0.0
         }
-        return hours * 3_600_000L + minutes * 60_000L + (seconds * 1000).toLong()
+        return hours * 3_600_000L + minutes * 60_000L + Math.round(seconds * 1000.0)
     }
 
     private val tagRegex = Regex("<[^>]+>")
@@ -425,6 +431,7 @@ object Transcripts {
 
     fun paragraphs(cues: List<Cue>, maxChars: Int = 260, gapMs: Long = 2200): List<Paragraph> {
         if (cues.isEmpty()) return emptyList()
+        val ordered = cues.sortedBy { it.startMs }
         val out = mutableListOf<Paragraph>()
         val bucket = mutableListOf<Cue>()
         val sb = StringBuilder()
@@ -443,7 +450,7 @@ object Transcripts {
             sb.setLength(0)
         }
 
-        for (cue in cues) {
+        for (cue in ordered) {
             val prev = bucket.lastOrNull()
             val gap = if (prev != null) cue.startMs - prev.endMs else 0L
             if (prev != null && (gap > gapMs || sb.length > maxChars)) flush()

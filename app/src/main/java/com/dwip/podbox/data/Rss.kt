@@ -106,7 +106,7 @@ object Rss {
                         unescapeXml(a.groupValues[2].ifEmpty { a.groupValues[3] })
                 }
                 val url = attrs["url"]
-                if (!url.isNullOrBlank()) transcriptRefs.add(TranscriptRef(url, attrs["type"] ?: "text/vtt"))
+                if (!url.isNullOrBlank()) transcriptRefs.add(TranscriptRef(url, attrs["type"]?.trim()?.ifBlank { "text/vtt" } ?: "text/vtt"))
             }
             val chapters = tagAttrs(block, "podcast:chapters")["url"]
             val description = tagText(block, "description")
@@ -236,7 +236,8 @@ object Rss {
                         "title" -> {
                             val t = readText(parser)
                             if (t.isNotBlank()) {
-                                if (inItem) itemTitle = t else if (channelTitle.isBlank()) channelTitle = t
+                                if (inItem && itemTitle.isBlank()) itemTitle = t
+                                else if (!inItem && channelTitle.isBlank()) channelTitle = t
                             }
                         }
                         "description" -> {
@@ -253,11 +254,11 @@ object Rss {
                         }
                         "link" -> {
                             val t = readText(parser)
-                            if (!inItem && t.isNotBlank()) channelLink = t
+                            if (!inItem && t.isNotBlank() && channelLink.isNullOrBlank()) channelLink = t
                         }
                         "author", "itunes:author" -> {
                             val t = readText(parser)
-                            if (!inItem) channelAuthor = t
+                            if (!inItem && t.isNotBlank() && channelAuthor.isBlank()) channelAuthor = t
                         }
                         "pubdate" -> {
                             val t = readText(parser)

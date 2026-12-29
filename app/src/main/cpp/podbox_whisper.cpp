@@ -51,7 +51,10 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_dwip_podbox_data_WhisperNative_nativeFree(JNIEnv *, jclass, jlong handlePtr) {
     if (handlePtr == 0) return;
     auto * handle = reinterpret_cast<WhisperHandle *>(handlePtr);
-    if (handle->ctx != nullptr) whisper_free(handle->ctx);
+    if (handle->ctx != nullptr) {
+        whisper_free(handle->ctx);
+        handle->ctx = nullptr;
+    }
     delete handle;
 }
 
@@ -73,7 +76,10 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
     const jsize n = env->GetArrayLength(pcmArray);
     if (n <= 0) {
         jclass sc = env->FindClass("java/lang/String");
-        if (sc == nullptr) return nullptr;
+        if (sc == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return nullptr;
+        }
         jobjectArray arr = env->NewObjectArray(0, sc, nullptr);
         env->DeleteLocalRef(sc);
         return arr;
@@ -98,7 +104,10 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
     const int rc = whisper_full(handle->ctx, params, samples.data(), static_cast<int>(samples.size()));
     if (rc != 0) {
         jclass sc = env->FindClass("java/lang/String");
-        if (sc == nullptr) return nullptr;
+        if (sc == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return nullptr;
+        }
         jobjectArray arr = env->NewObjectArray(0, sc, nullptr);
         env->DeleteLocalRef(sc);
         return arr;
@@ -107,7 +116,10 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
     int segments = whisper_full_n_segments(handle->ctx);
     if (segments < 0) segments = 0;
     jclass stringClass = env->FindClass("java/lang/String");
-    if (stringClass == nullptr) return nullptr;
+    if (stringClass == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
     jobjectArray out = env->NewObjectArray(segments, stringClass, nullptr);
     env->DeleteLocalRef(stringClass);
     if (out == nullptr) return nullptr;
@@ -119,10 +131,13 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
 
         std::string line = std::to_string(startMs) + "\t" + std::to_string(endMs) + "\t" + (text != nullptr ? text : "");
         jstring js = env->NewStringUTF(line.c_str());
-        if (js != nullptr) {
-            env->SetObjectArrayElement(out, i, js);
-            env->DeleteLocalRef(js);
+        if (js == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            continue;
         }
+        env->SetObjectArrayElement(out, i, js);
+        env->DeleteLocalRef(js);
+        if (env->ExceptionCheck()) env->ExceptionClear();
     }
     return out;
 }

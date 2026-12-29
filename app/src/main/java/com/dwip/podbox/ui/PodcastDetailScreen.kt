@@ -65,9 +65,9 @@ fun PodcastDetailScreen(
 ) {
     val podcast: Podcast? = app.detailPodcast
     val playerUi by PlayerHub.ui.collectAsState()
-    var sort by remember(podcast) { mutableStateOf(sortOptions.first()) }
-    var episodeQuery by remember(podcast) { mutableStateOf("") }
-    var menuEpisode by remember(podcast) { mutableStateOf<Episode?>(null) }
+    var sort by remember(podcast?.feedUrl) { mutableStateOf(sortOptions.first()) }
+    var episodeQuery by remember(podcast?.feedUrl) { mutableStateOf("") }
+    var menuEpisode by remember(podcast?.feedUrl) { mutableStateOf<Episode?>(null) }
 
     if (podcast == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -81,6 +81,7 @@ fun PodcastDetailScreen(
     }
 
     val subscribed = app.isSubscribed(podcast.feedUrl)
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     val visibleEpisodes = remember(app.detailEpisodes, sort, episodeQuery) {
         val q = episodeQuery.trim()
@@ -145,7 +146,7 @@ fun PodcastDetailScreen(
                             maxLines = 2,
                         )
                         Spacer(Modifier.height(12.dp))
-                        var followBurst by remember(podcast) { mutableStateOf(0) }
+                        var followBurst by remember(podcast?.feedUrl) { mutableStateOf(0) }
                         Box(
                             modifier = Modifier.height(44.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -224,7 +225,7 @@ fun PodcastDetailScreen(
                             imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                         ),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                            onSearch = { /* filtering is reactive */ },
+                            onSearch = { keyboardController?.hide() },
                         ),
                         decorationBox = { inner ->
                             if (episodeQuery.isEmpty()) {
