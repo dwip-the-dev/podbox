@@ -39,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -117,7 +121,8 @@ fun HomeScreen(
                         size = 40,
                         modifier = Modifier
                             .border(1.5.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                            .bouncyClickable(onClick = onOpenSettings, pressedScale = 0.92f),
+                            .bouncyClickable(onClick = onOpenSettings, pressedScale = 0.92f)
+                            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Open settings" },
                     )
                 }
             }
@@ -130,7 +135,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(chipNames) { chip ->
+                        items(chipNames, key = { it }) { chip ->
                             Chip(
                                 label = chip,
                                 selected = selectedChip == chip,
@@ -187,7 +192,7 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                items(3) {
+                                items(3, key = { "pick_shimmer_$it" }) {
                                     ShimmerBox(modifier = Modifier.width(180.dp).height(240.dp), radius = 12)
                                 }
                             }
@@ -274,6 +279,17 @@ fun HomeScreen(
                         onTogglePlayed = { app.togglePlayed(episode) },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                }
+                if (episodes.isEmpty() && app.subscriptions.isEmpty() && !app.feedLoading) {
+                    item {
+                        EmptyStateCard(
+                            title = "Nothing to play yet",
+                            body = "Follow a few shows and your latest episodes will land here.",
+                            actionLabel = "Search podcasts",
+                            onAction = onGoSearch,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
@@ -479,7 +495,7 @@ private fun ContinueCard(
                 if (!episode.podcastArtwork.isNullOrBlank()) {
                     AsyncImage(
                         model = episode.podcastArtwork,
-                        contentDescription = null,
+                        contentDescription = episode.podcastTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(48.dp),
                     )

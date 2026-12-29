@@ -32,7 +32,8 @@ object Itunes {
 
     suspend fun search(term: String, limit: Int = 30): List<Podcast> {
         if (term.isBlank()) return emptyList()
-        val url = "$SEARCH?media=podcast&entity=podcast&limit=$limit&term=${Net.enc(term)}"
+        val safeLimit = limit.coerceIn(1, 200)
+        val url = "$SEARCH?media=podcast&entity=podcast&limit=$safeLimit&term=${Net.enc(term)}"
         val body = Net.getText(url) ?: return emptyList()
         return parseResults(body)
     }
@@ -53,15 +54,15 @@ object Itunes {
                 if (feed.isBlank() || !seenFeeds.add(feed)) continue
                 out.add(
                     Podcast(
-                        id = o.optString("collectionId", feed),
-                        title = o.optString("collectionName", "Podcast"),
-                        author = o.optString("artistName", ""),
-                        artwork = o.optString("artworkUrl600").ifBlank {
-                            o.optString("artworkUrl100").ifBlank { null }
+                        id = o.optString("collectionId", feed).trim().ifBlank { feed },
+                        title = o.optString("collectionName", "Podcast").trim().ifBlank { "Podcast" },
+                        author = o.optString("artistName", "").trim(),
+                        artwork = o.optString("artworkUrl600").trim().ifBlank {
+                            o.optString("artworkUrl100").trim().ifBlank { null }
                         },
                         feedUrl = feed,
                         description = null,
-                        genre = o.optString("primaryGenreName").ifBlank { null },
+                        genre = o.optString("primaryGenreName").trim().ifBlank { null },
                     )
                 )
             }
@@ -72,7 +73,8 @@ object Itunes {
 
     /** Enriches a search result with the description from the feed-less lookup endpoint. */
     suspend fun lookupPodcast(id: String): Podcast? {
-        val body = Net.getText("$LOOKUP?id=${Net.enc(id)}&entity=podcast") ?: return null
+        if (id.isBlank()) return null
+        val body = Net.getText("$LOOKUP?id=${Net.enc(id.trim())}&entity=podcast") ?: return null
         return parseResults(body).firstOrNull()
     }
 }

@@ -49,6 +49,7 @@ object AudioDecoder {
         isCancelled: () -> Boolean = { false },
         onBlock: (FloatArray) -> Unit,
     ): Boolean {
+        if (blockSamples <= 0) return false
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -66,9 +67,10 @@ object AudioDecoder {
             }
             if (trackIndex < 0 || format == null) return false
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return false
-            val srcRate = runCatching { format.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(44100)
-            val channels = runCatching { format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(1)
-                .coerceAtLeast(1)
+            val srcRateRaw = runCatching { format.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(44100)
+            val srcRate = if (srcRateRaw in 4000..192000) srcRateRaw else 44100
+            val channelsRaw = runCatching { format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(1)
+            val channels = channelsRaw.coerceIn(1, 8)
             val durationUs = runCatching { format.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
 
             extractor.selectTrack(trackIndex)
@@ -116,9 +118,12 @@ object AudioDecoder {
                         val shorts = buffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
                         val frames = shorts.remaining() / channels
                         if (frames > 0) {
-                            if (frames > mono.size) mono = FloatArray(frames)
-                            if (monoLen + frames > mono.size) monoLen = 0
-                            val limit = minOf(frames, mono.size - monoLen)
+                            if (monoLen + frames > mono.size) {
+                                val grown = FloatArray(monoLen + frames)
+                                System.arraycopy(mono, 0, grown, 0, monoLen)
+                                mono = grown
+                            }
+                            val limit = frames
                             if (channels == 1) {
                                 var i = 0
                                 while (i < limit) {
@@ -184,9 +189,10 @@ object AudioDecoder {
         fun push(value: Float) {
             buf[len++] = value
             if (len == block) {
-                onBlock(buf)
+                val full = buf
                 buf = FloatArray(block)
                 len = 0
+                onBlock(full)
             }
         }
 

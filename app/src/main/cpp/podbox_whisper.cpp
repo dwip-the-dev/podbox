@@ -69,9 +69,14 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
     auto * handle = reinterpret_cast<WhisperHandle *>(handlePtr);
     if (handle->ctx == nullptr) return nullptr;
 
+    if (pcmArray == nullptr) return nullptr;
     const jsize n = env->GetArrayLength(pcmArray);
     if (n <= 0) {
-        return env->NewObjectArray(0, env->FindClass("java/lang/String"), nullptr);
+        jclass sc = env->FindClass("java/lang/String");
+        if (sc == nullptr) return nullptr;
+        jobjectArray arr = env->NewObjectArray(0, sc, nullptr);
+        env->DeleteLocalRef(sc);
+        return arr;
     }
     std::vector<float> samples(static_cast<size_t>(n));
     env->GetFloatArrayRegion(pcmArray, 0, n, samples.data());
@@ -92,12 +97,20 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
 
     const int rc = whisper_full(handle->ctx, params, samples.data(), static_cast<int>(samples.size()));
     if (rc != 0) {
-        return env->NewObjectArray(0, env->FindClass("java/lang/String"), nullptr);
+        jclass sc = env->FindClass("java/lang/String");
+        if (sc == nullptr) return nullptr;
+        jobjectArray arr = env->NewObjectArray(0, sc, nullptr);
+        env->DeleteLocalRef(sc);
+        return arr;
     }
 
-    const int segments = whisper_full_n_segments(handle->ctx);
+    int segments = whisper_full_n_segments(handle->ctx);
+    if (segments < 0) segments = 0;
     jclass stringClass = env->FindClass("java/lang/String");
+    if (stringClass == nullptr) return nullptr;
     jobjectArray out = env->NewObjectArray(segments, stringClass, nullptr);
+    env->DeleteLocalRef(stringClass);
+    if (out == nullptr) return nullptr;
     for (int i = 0; i < segments; ++i) {
         const char * text = whisper_full_get_segment_text(handle->ctx, i);
         // whisper reports centiseconds (10 ms units)
@@ -106,8 +119,10 @@ Java_com_dwip_podbox_data_WhisperNative_nativeTranscribe(
 
         std::string line = std::to_string(startMs) + "\t" + std::to_string(endMs) + "\t" + (text != nullptr ? text : "");
         jstring js = env->NewStringUTF(line.c_str());
-        env->SetObjectArrayElement(out, i, js);
-        env->DeleteLocalRef(js);
+        if (js != nullptr) {
+            env->SetObjectArrayElement(out, i, js);
+            env->DeleteLocalRef(js);
+        }
     }
     return out;
 }

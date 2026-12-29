@@ -104,6 +104,7 @@ object Updater {
     /** Launches the system APK installer via FileProvider. */
     fun install(context: Context, apk: File): Boolean {
         if (!canInstall(context)) return false
+        if (!apk.exists() || apk.length() <= 0L) return false
         return runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
             val intent = Intent(Intent.ACTION_VIEW).apply {

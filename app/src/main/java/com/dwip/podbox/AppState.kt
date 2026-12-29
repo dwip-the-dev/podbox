@@ -104,8 +104,15 @@ class AppState(context: Context) {
     fun updateProfileImage(uri: android.net.Uri) {
         val target = java.io.File(appContext.filesDir, "profile.jpg")
         runCatching {
-            appContext.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            val input = appContext.contentResolver.openInputStream(uri)
+            if (input == null) {
+                target.delete()
+                store.profileImagePath = null
+                profileImagePath = null
+                return@runCatching
+            }
+            input.use { src ->
+                target.outputStream().use { out -> src.copyTo(out) }
             }
             store.profileImagePath = if (target.length() > 0) target.absolutePath else null
             profileImagePath = store.profileImagePath
@@ -272,32 +279,35 @@ class AppState(context: Context) {
         refreshJob?.cancel()
         refreshJob = scope.launch {
             feedLoading = true
-            val subs = subscriptions
-            if (force) subs.forEach { feedCache.remove(it.feedUrl) }
-            val episodes = mutableListOf<Episode>()
-            withContext(Dispatchers.IO) {
-                subs.forEach { podcast ->
-                    val feed = feedCache[podcast.feedUrl] ?: run {
-                        val xml = com.dwip.podbox.data.Net.getText(podcast.feedUrl)
-                        val parsed = xml?.let { Rss.parse(it, podcast.feedUrl) }
-                        if (parsed != null) feedCache[podcast.feedUrl] = parsed
-                        parsed
-                    }
-                    if (feed != null) {
-                        synchronized(episodes) { episodes.addAll(feed.episodes.take(4)) }
+            try {
+                val subs = subscriptions
+                if (force) subs.forEach { feedCache.remove(it.feedUrl) }
+                val episodes = mutableListOf<Episode>()
+                withContext(Dispatchers.IO) {
+                    subs.forEach { podcast ->
+                        val feed = feedCache[podcast.feedUrl] ?: run {
+                            val xml = com.dwip.podbox.data.Net.getText(podcast.feedUrl)
+                            val parsed = xml?.let { Rss.parse(it, podcast.feedUrl) }
+                            if (parsed != null) feedCache[podcast.feedUrl] = parsed
+                            parsed
+                        }
+                        if (feed != null) {
+                            synchronized(episodes) { episodes.addAll(feed.episodes.take(4)) }
+                        }
                     }
                 }
-            }
-            if (!isActive) return@launch
-            val fresh = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
-            latestEpisodes = fresh
-            feedLoading = false
-            if (store.autoDownload) {
-                val cutoff = System.currentTimeMillis() - 7 * 86_400_000L
-                val already = downloads.map { it.id }.toSet()
-                fresh.filter { it.pubDate >= cutoff && it.id !in already && store.progressFor(it.id) == 0L }
-                    .take(3)
-                    .forEach { download(it) }
+                if (!isActive) return@launch
+                val fresh = episodes.distinctBy { it.id }.sortedByDescending { it.pubDate }.take(60)
+                latestEpisodes = fresh
+                if (store.autoDownload) {
+                    val cutoff = System.currentTimeMillis() - 7 * 86_400_000L
+                    val already = downloads.map { it.id }.toSet()
+                    fresh.filter { it.pubDate >= cutoff && it.id !in already && store.progressFor(it.id) == 0L }
+                        .take(3)
+                        .forEach { download(it) }
+                }
+            } finally {
+                feedLoading = false
             }
         }
     }
@@ -317,20 +327,23 @@ class AppState(context: Context) {
     fun loadDiscover(force: Boolean = false) {
         if (discoverLoading) return
         if (!force && discover.isNotEmpty()) return
+        discoverLoading = true
         scope.launch {
-            discoverLoading = true
-            val result = withContext(Dispatchers.IO) {
-                val map = mutableMapOf<String, List<Podcast>>()
-                val picks = if (interests.isNotEmpty()) interests.take(6)
-                else listOf("Technology", "True Crime", "Comedy", "News", "Science", "History")
-                picks.forEach { genre ->
-                    val list = Itunes.popular(genre, 12)
-                    if (list.isNotEmpty()) map[genre] = list
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val map = mutableMapOf<String, List<Podcast>>()
+                    val picks = if (interests.isNotEmpty()) interests.take(6)
+                    else listOf("Technology", "True Crime", "Comedy", "News", "Science", "History")
+                    picks.forEach { genre ->
+                        val list = Itunes.popular(genre, 12)
+                        if (list.isNotEmpty()) map[genre] = list
+                    }
+                    map
                 }
-                map
+                if (result.isNotEmpty()) discover = result
+            } finally {
+                discoverLoading = false
             }
-            if (result.isNotEmpty()) discover = result
-            discoverLoading = false
         }
     }
 
@@ -338,11 +351,14 @@ class AppState(context: Context) {
     fun loadGenre(genre: String, force: Boolean = false) {
         if (!force && discover.containsKey(genre)) return
         if (discoverLoading) return
+        discoverLoading = true
         scope.launch {
-            discoverLoading = true
-            val list = withContext(Dispatchers.IO) { Itunes.popular(genre, 20) }
-            if (list.isNotEmpty()) discover = discover + (genre to list)
-            discoverLoading = false
+            try {
+                val list = withContext(Dispatchers.IO) { Itunes.popular(genre, 20) }
+                if (list.isNotEmpty()) discover = discover + (genre to list)
+            } finally {
+                discoverLoading = false
+            }
         }
     }
 
@@ -350,16 +366,19 @@ class AppState(context: Context) {
     fun loadMoreDiscover() {
         if (discoverMoreLoading) return
         if (extraTopicIndex >= extraTopics.size) return
+        discoverMoreLoading = true
         scope.launch {
-            discoverMoreLoading = true
-            val result = withContext(Dispatchers.IO) {
-                val topic = extraTopics[extraTopicIndex]
-                val list = Itunes.search(topic, 24).filter { seenExtraFeeds.add(it.feedUrl) }
-                extraTopicIndex++
-                if (list.isNotEmpty()) topic to list else null
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val topic = extraTopics[extraTopicIndex]
+                    val list = Itunes.search(topic, 24).filter { seenExtraFeeds.add(it.feedUrl) }
+                    extraTopicIndex++
+                    if (list.isNotEmpty()) topic to list else null
+                }
+                if (result != null) discoverExtra = discoverExtra + result
+            } finally {
+                discoverMoreLoading = false
             }
-            if (result != null) discoverExtra = discoverExtra + result
-            discoverMoreLoading = false
         }
     }
 
@@ -379,10 +398,13 @@ class AppState(context: Context) {
         }
         searchJob = scope.launch {
             searching = true
-            val result = withContext(Dispatchers.IO) { Itunes.search(q, 40) }
-            if (searchQuery.trim() == q) {
-                searchResults = result
-                searching = false
+            try {
+                val result = withContext(Dispatchers.IO) { Itunes.search(q, 40) }
+                if (searchQuery.trim() == q) {
+                    searchResults = result
+                }
+            } finally {
+                if (searchQuery.trim() == q) searching = false
             }
         }
     }
@@ -396,10 +418,14 @@ class AppState(context: Context) {
         detailLoading = true
         if (force) feedCache.remove(podcast.feedUrl)
         detailJob = scope.launch {
-            val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl, force) }
-            if (detailPodcast?.feedUrl == podcast.feedUrl) {
-                detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
-                detailLoading = false
+            try {
+                val feed = withContext(Dispatchers.IO) { loadFeed(podcast.feedUrl, force) }
+                if (detailPodcast?.feedUrl == podcast.feedUrl) {
+                    detailEpisodes = feed?.episodes?.distinctBy { it.id } ?: emptyList()
+                    detailLoading = false
+                }
+            } finally {
+                if (detailPodcast?.feedUrl == podcast.feedUrl) detailLoading = false
             }
         }
     }
@@ -460,19 +486,23 @@ class AppState(context: Context) {
                     // Primary route: the bundled on-device Whisper model (offline, no key).
                     var onDeviceCues = emptyList<Cue>()
                     if (store.onDeviceCaptions && Whisper.isBundled(appContext)) {
-                        transcriptStatus = "Transcribing on device…"
+                        if (transcriptEpisode?.id == episode.id) transcriptStatus = "Transcribing on device…"
                         onDeviceCues = Whisper.transcribeUrl(
                             context = appContext,
                             audioUrl = episode.audioUrl,
                             onStatus = { msg ->
-                                scope.launch(Dispatchers.Main) { transcriptStatus = msg }
+                                scope.launch(Dispatchers.Main) {
+                                    if (transcriptEpisode?.id == episode.id) transcriptStatus = msg
+                                }
                             },
                             onPartial = { partial ->
                                 // Show captions as each 5-minute block finishes.
                                 if (partial.isNotEmpty() && transcriptEpisode?.id == episode.id) {
                                     withContext(Dispatchers.Main) {
-                                        transcriptCues = partial
-                                        transcriptParagraphs = Transcripts.paragraphs(partial)
+                                        if (transcriptEpisode?.id == episode.id) {
+                                            transcriptCues = partial
+                                            transcriptParagraphs = Transcripts.paragraphs(partial)
+                                        }
                                     }
                                 }
                             },
@@ -481,8 +511,7 @@ class AppState(context: Context) {
                     // Fallback: the Worker / Groq race, only when on-device produced nothing.
                     val remoteReady = onDeviceCues.isEmpty() &&
                         (!store.transcribeEndpoint.isNullOrBlank() || !store.transcribeKey.isNullOrBlank())
-                    if (remoteReady) transcriptStatus = "Generating synced captions with Cloudflare…"
-                    val generated = if (onDeviceCues.isNotEmpty()) onDeviceCues else if (remoteReady) Transcripts.generate(
+                    if (remoteReady && transcriptEpisode?.id == episode.id) transcriptStatus = "Generating synced captions with Cloudflare…"                    val generated = if (onDeviceCues.isNotEmpty()) onDeviceCues else if (remoteReady) Transcripts.generate(
                         episode = episode,
                         serverBase = store.transcribeEndpoint,
                         apiKey = store.transcribeKey,
@@ -643,6 +672,7 @@ class AppState(context: Context) {
         store.clearAll()
         transcriptCache.clear()
         feedCache.clear()
+        searchTarget = null
         transcriptCues = emptyList()
         transcriptParagraphs = emptyList()
         transcriptEpisode = null

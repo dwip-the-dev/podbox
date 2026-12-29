@@ -220,6 +220,12 @@ fun PodcastDetailScreen(
                         textStyle = TextStyle(color = Palette.text, fontSize = 14.sp),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onSearch = { /* filtering is reactive */ },
+                        ),
                         decorationBox = { inner ->
                             if (episodeQuery.isEmpty()) {
                                 Text(
@@ -248,7 +254,7 @@ fun PodcastDetailScreen(
 
                 // Sort options
                 LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    items(sortOptions) { option ->
+                    items(sortOptions, key = { it }) { option ->
                         Chip(
                             label = option,
                             selected = sort == option,
@@ -261,7 +267,7 @@ fun PodcastDetailScreen(
         }
 
         if (app.detailLoading) {
-            items(4) {
+            items(4, key = { "detail_shimmer_$it" }) {
                 ShimmerBox(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 8.dp)

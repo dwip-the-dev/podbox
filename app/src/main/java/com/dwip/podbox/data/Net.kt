@@ -10,6 +10,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.charset.Charset
 
 /** Tiny HTTP helper built on HttpURLConnection so the app pulls in no network library. */
 object Net {
@@ -21,7 +22,7 @@ object Net {
         try {
             currentCoroutineContext().ensureActive()
             conn = openFollowing(url, timeoutMs) ?: return@withContext null
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+            conn.inputStream.bufferedReader(charsetFrom(conn.contentType)).use(BufferedReader::readText)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -59,6 +60,7 @@ object Net {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
+                useCaches = false
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "application/rss+xml, application/xml, text/xml, audio/*, */*")
             }
@@ -102,8 +104,7 @@ object Net {
             currentCoroutineContext().ensureActive()
             var conn: HttpURLConnection? = null
             try {
-                var existing = if (attempt == 0) 0L else tmp.length()
-                if (existing < 0) existing = 0L
+                var existing = tmp.length().coerceAtLeast(0L)
                 // Resolve redirects first so the Range header can be applied on the final host.
                 var current = url
                 var hops = 0
@@ -112,6 +113,7 @@ object Net {
                         connectTimeout = 30_000
                         readTimeout = 180_000
                         instanceFollowRedirects = false
+                        useCaches = false
                         setRequestProperty("User-Agent", UA)
                         setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
                         if (existing > 0 && !ignoreRange) setRequestProperty("Range", "bytes=$existing-")
@@ -168,7 +170,7 @@ object Net {
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                if (tmp.length() <= 1024L) return@withContext false
+                if (tmp.length() <= 0L) return@withContext false
                 if (total > 0 && tmp.length() != total) {
                     // Truncated stream — keep the partial file for resume on the next attempt.
                     continue
@@ -206,6 +208,7 @@ object Net {
                     connectTimeout = 25_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
+                    useCaches = false
                     setRequestProperty("User-Agent", UA)
                     setRequestProperty("Accept", "audio/*, application/octet-stream, */*")
                     if (maxBytes > 0) setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
@@ -304,6 +307,8 @@ object Net {
             currentCoroutineContext().ensureActive()
             try {
                 conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    useCaches = false
                     connectTimeout = 30_000
                     readTimeout = timeoutMs
                     doOutput = true
@@ -350,7 +355,7 @@ object Net {
                     continue
                 }
                 if (code !in 200..299) return@withContext null
-                return@withContext conn.inputStream.bufferedReader().use(BufferedReader::readText)
+                return@withContext conn.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -363,8 +368,17 @@ object Net {
     }
 
     fun enc(s: String): String = try {
-        URLEncoder.encode(s, "UTF-8")
+        URLEncoder.encode(s, Charsets.UTF_8.name())
     } catch (_: Throwable) {
         s
+    }
+
+    private fun charsetFrom(contentType: String?): Charset {
+        val name = contentType
+            ?.substringAfter("charset=", ignoreCase = true)
+            ?.substringBefore(';')
+            ?.trim()
+            ?.removeSurrounding("\"")
+        return name?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
     }
 }

@@ -20,10 +20,17 @@ object Chapters {
             val arr = root.optJSONArray("chapters") ?: return emptyList()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val start = o.optDouble("startTime", 0.0)
-                val title = o.optString("title").ifBlank { "Chapter ${i + 1}" }
-                val image = o.optString("img").ifBlank { null }
-                out.add(Chapter((start * 1000).toLong().coerceAtLeast(0L), title, image))
+                // startTime may be a number (seconds) or a string; fall back to "start" attribute
+                val startRaw = if (o.has("startTime")) o.opt("startTime") else if (o.has("start")) o.opt("start") else null
+                val start = when (startRaw) {
+                    is Number -> startRaw.toDouble()
+                    is String -> startRaw.trim().toDoubleOrNull() ?: 0.0
+                    else -> 0.0
+                }
+                val title = o.optString("title").trim().ifBlank { "Chapter ${i + 1}" }
+                // support both "img" and "image" keys from Podcasting 2.0 spec
+                val imageRaw = o.optString("img").trim().ifBlank { o.optString("image").trim().ifBlank { null } }
+                out.add(Chapter((start * 1000).toLong().coerceAtLeast(0L), title, imageRaw))
             }
         } catch (_: Throwable) {
             return emptyList()

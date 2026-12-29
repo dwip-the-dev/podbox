@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,6 +63,7 @@ fun SettingsScreen(
     var groqKey by remember(app.settingsRevision) { mutableStateOf(app.store.transcribeKey ?: "") }
     var skipSilence by remember(app.settingsRevision) { mutableStateOf(app.store.skipSilence) }
     var confirmClear by remember { mutableStateOf(false) }
+    var storageTick by remember { mutableStateOf(0) }
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) app.updateProfileImage(uri) }
@@ -103,7 +105,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(bottom = 60.dp),
     ) {
         item {
@@ -465,7 +467,7 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "Storage") {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                val usedBytes = remember(app.downloads.size, app.settingsRevision) {
+                val usedBytes = remember(app.downloads, app.settingsRevision, storageTick) {
                     com.dwip.podbox.data.Downloads.usedBytes(context)
                 }
                 Text(
@@ -543,6 +545,10 @@ fun SettingsScreen(
                 androidx.compose.material3.TextButton(onClick = {
                     confirmClear = false
                     app.clearAllData()
+                    storageTick++
+                    nameSaved = false
+                    endpointSaved = false
+                    keySaved = false
                 }) {
                     Text("Clear everything", color = Palette.danger, fontWeight = FontWeight.Bold)
                 }
@@ -610,7 +616,7 @@ private fun UpdatesContent() {
                 status = "Allow installs from PodBox, then tap Install update again."
             }
         }
-        available != null -> PillButton(text = if (downloading) "Downloading…" else "Download & install") {
+        available != null -> PillButton(text = if (downloading) "Downloading…" else "Download & install", enabled = !downloading) {
             if (downloading) return@PillButton
             val info = available ?: return@PillButton
             downloading = true
@@ -621,27 +627,39 @@ private fun UpdatesContent() {
                 downloading = false
                 if (file != null) {
                     apk = file
-                    status = "Update downloaded — tap Install update."
-                    if (!com.dwip.podbox.data.Updater.canInstall(context)) {
+                    if (com.dwip.podbox.data.Updater.canInstall(context)) {
+                        status = "Update downloaded — tap Install update."
+                    } else {
                         com.dwip.podbox.data.Updater.openInstallPermission(context)
+                        status = "Allow installs from PodBox, then tap Install update."
                     }
                 } else {
                     status = "Update download failed. Check your connection and try again."
                 }
             }
         }
-        else -> PillButton(text = if (checking) "Checking…" else "Check for updates") {
-            if (checking) return@PillButton
+        else -> PillButton(text = if (checking) "Checking…" else "Check for updates", enabled = !checking && !downloading) {
+            if (checking || downloading) return@PillButton
             checking = true
             status = "Checking for updates…"
             scope.launch {
-                val info = runCatching { com.dwip.podbox.data.Updater.check() }.getOrNull()
+                val info = runCatching { com.dwip.podbox.data.Updater.latest() }.getOrNull()
                 checking = false
-                if (info == null) {
-                    status = "You're up to date."
-                } else {
-                    available = info
-                    status = "Update available: ${info.versionName}"
+                when {
+                    info == null -> {
+                        available = null
+                        apk = null
+                        status = "Couldn't check for updates. Check your connection and try again."
+                    }
+                    info.versionCode <= com.dwip.podbox.data.Updater.currentVersionCode -> {
+                        available = null
+                        apk = null
+                        status = "You're up to date."
+                    }
+                    else -> {
+                        available = info
+                        status = "Update available: ${info.versionName}"
+                    }
                 }
             }
         }
@@ -677,19 +695,19 @@ private fun SettingsCard(
 }
 
 @Composable
-private fun PillButton(text: String, onClick: () -> Unit) {
+private fun PillButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .bouncyClickable(onClick = onClick, pressedScale = 0.94f)
+            .bouncyClickable(onClick = onClick, enabled = enabled, pressedScale = 0.94f)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .clip(RoundedCornerShape(14.dp))
-            .background(Palette.primary)
+            .background(if (enabled) Palette.primary else Palette.cardHigh)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            color = Palette.onPrimary,
+            color = if (enabled) Palette.onPrimary else Palette.textFaint,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

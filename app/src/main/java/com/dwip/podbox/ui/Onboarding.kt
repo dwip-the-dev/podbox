@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.dwip.podbox.AppState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * First launch: build a local profile. Nothing leaves the phone — the name and interests are
@@ -71,6 +75,7 @@ fun OnboardingScreen(
     var name by remember { mutableStateOf("") }
     val picked = remember { mutableStateListOf<String>() }
     var showNameError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedAuroraBackground(modifier = Modifier.fillMaxSize(), intensity = 1.2f)
@@ -99,12 +104,19 @@ fun OnboardingScreen(
                 else -> InterestStep(
                     picked = picked,
                     onDone = {
-                        if (name.isBlank() || picked.isEmpty()) return@InterestStep
-                        app.finishOnboarding(
-                            name = name.trim(),
-                            picked = picked.toList(),
-                        )
-                        onDone()
+                        if (name.isNotBlank() && picked.isNotEmpty()) {
+                            app.finishOnboarding(
+                                name = name.trim(),
+                                picked = picked.toList(),
+                            )
+                            if (app.discoverLoading) {
+                                scope.launch {
+                                    while (app.discoverLoading) delay(50)
+                                    app.loadDiscover(force = true)
+                                }
+                            }
+                            onDone()
+                        }
                     },
                 )
             }
@@ -175,11 +187,12 @@ private fun NameStep(
     onContinue: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(28.dp),
+            .padding(28.dp)
+            .imePadding(),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(

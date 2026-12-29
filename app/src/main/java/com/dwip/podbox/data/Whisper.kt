@@ -28,7 +28,7 @@ object Whisper {
     private const val CHUNK_SECONDS = 60
     private const val MAX_AUDIO_BYTES = 220L * 1024 * 1024
 
-    private var handle: Long = 0L
+    @Volatile private var handle: Long = 0L
     private val busy = AtomicBoolean(false)
 
     /** True when the model is packaged in the APK (it always is in release builds). */
@@ -129,8 +129,10 @@ object Whisper {
                         for (line in segments) {
                             val parts = line.split('\t', limit = 3)
                             if (parts.size < 3) continue
-                            val s = (parts[0].toLongOrNull() ?: continue) + offsetMs
-                            val e = (parts[1].toLongOrNull() ?: s) + offsetMs
+                            val rawStart = parts[0].toLongOrNull() ?: continue
+                            val rawEnd = parts[1].toLongOrNull() ?: rawStart
+                            val s = rawStart + offsetMs
+                            val e = (if (rawEnd >= rawStart) rawEnd else rawStart) + offsetMs
                             val text = Transcripts.cleanText(parts[2])
                             if (text.isBlank()) continue
                             cues.add(Cue(s, if (e > s) e else s + 1500, text))

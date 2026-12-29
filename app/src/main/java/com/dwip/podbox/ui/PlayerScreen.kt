@@ -202,7 +202,7 @@ fun PlayerScreen(
         label = "glow",
     )
 
-    LaunchedEffect(episode?.id, app.settingsRevision) {
+    LaunchedEffect(episode?.id) {
         if (episode != null) {
             app.loadChapters(episode)
             if (app.transcriptEpisode?.id != episode.id || app.transcriptCues.isEmpty()) {
@@ -210,6 +210,19 @@ fun PlayerScreen(
             }
         }
         activeTab = null
+        ambient = false
+        menuOpen = false
+        audioOpen = false
+        showSleepDialog = false
+        showBookmarks = false
+    }
+    // Settings changes (e.g. toggling captions) must not yank the transcript sheet closed.
+    LaunchedEffect(app.settingsRevision) {
+        val ep = episode ?: return@LaunchedEffect
+        app.loadChapters(ep)
+        if (app.transcriptEpisode?.id != ep.id || app.transcriptCues.isEmpty()) {
+            app.loadTranscript(ep)
+        }
     }
     LaunchedEffect(ui.sleepEndsAtMs) {
         sleepRemaining = PlayerHub.sleepRemainingMs()
@@ -596,7 +609,7 @@ private fun MainBody(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val size = minOf(maxWidth - 16.dp, maxHeight - 12.dp).coerceAtLeast(140.dp)
+            val size = minOf(maxWidth - 16.dp, maxHeight - 12.dp).coerceAtLeast(80.dp).coerceAtMost(maxWidth - 16.dp)
             Box(
                 modifier = Modifier
                     .size(size)
@@ -1048,7 +1061,7 @@ private fun PlayerBottomSheet(
             .background(Color(0xEE141416))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
     ) {
-        val targetHeight = if (expanded) (maxHeight * 0.62f).coerceAtLeast(320.dp) else 96.dp
+        val targetHeight = if (expanded) (maxHeight * 0.62f).coerceAtLeast(320.dp).coerceAtMost(maxHeight) else 96.dp
         val sheetHeight by animateDpAsState(targetHeight, sheetHeightSpring, label = "sheetHeight")
         Column(
             modifier = Modifier
@@ -1493,7 +1506,7 @@ private fun QueueSheet(app: AppState, ui: PlayerUi, episode: Episode) {
                         Text(ep.podcastTitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.60f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(
-                        Icons.Rounded.MoreHoriz,
+                        Icons.Rounded.Close,
                         contentDescription = "Remove from queue",
                         tint = Color.White.copy(alpha = 0.55f),
                         modifier = Modifier.clickable { app.removeFromQueue(ep) }.padding(8.dp),

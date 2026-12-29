@@ -292,12 +292,13 @@ object Transcripts {
     }
 
     fun parse(body: String): List<Cue> {
-        val trimmed = body.trimStart()
+        val normalized = body.removePrefix("\uFEFF")
+        val trimmed = normalized.trimStart()
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            return parseJsonTranscript(body)
+            return parseJsonTranscript(normalized)
         }
         if (trimmed.startsWith("WEBVTT") || trimmed.contains("-->")) {
-            return parseVtt(body)
+            return parseVtt(normalized)
         }
         return emptyList()
     }
@@ -306,7 +307,8 @@ object Transcripts {
 
     fun parseVtt(body: String): List<Cue> {
         val cues = mutableListOf<Cue>()
-        val lines = body.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        val normalized = body.removePrefix("\uFEFF")
+        val lines = normalized.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         var i = 0
         while (i < lines.size) {
             val line = lines[i].trim()
@@ -314,7 +316,7 @@ object Transcripts {
                 val times = line.split("-->")
                 if (times.size == 2) {
                     val start = parseTime(times[0])
-                    val end = parseTime(times[1].substringBefore(' ').trim())
+                    val end = parseTime(times[1].trim().substringBefore(' '))
                     val text = mutableListOf<String>()
                     var j = i + 1
                     while (j < lines.size && lines[j].isNotBlank()) {
@@ -342,25 +344,30 @@ object Transcripts {
 
     fun parseJsonTranscript(body: String): List<Cue> {
         val out = mutableListOf<Cue>()
-        val trimmed = body.trimStart()
+        val normalized = body.removePrefix("\uFEFF")
+        val trimmed = normalized.trimStart()
         try {
             val segs = if (trimmed.startsWith("[")) {
-                JSONArray(body)
+                JSONArray(normalized)
             } else {
-                val root = JSONObject(body)
+                val root = JSONObject(normalized)
                 root.optJSONArray("segments") ?: root.optJSONArray("cues")
             }
             if (segs != null) {
                 for (i in 0 until segs.length()) {
                     val s = segs.optJSONObject(i) ?: continue
                     val start = (s.optDouble("startTime", -1.0).takeIf { it >= 0 } ?: s.optDouble("start", 0.0))
-                    val end = (s.optDouble("endTime", -1.0).takeIf { it >= 0 } ?: s.optDouble("end", 0.0))
+                    val endRaw = (s.optDouble("endTime", -1.0).takeIf { it >= 0 } ?: s.optDouble("end", -1.0).takeIf { it >= 0 })
+                    val end = endRaw ?: (start + 2.5)
                     val text = s.optString("text").ifBlank { s.optString("body") }
                     if (text.isBlank()) continue
+                    val startMs = (start * 1000).toLong()
+                    var endMs = (end * 1000).toLong()
+                    if (endMs <= startMs) endMs = startMs + 2500L
                     out.add(
                         Cue(
-                            startMs = (start * 1000).toLong(),
-                            endMs = (end * 1000).toLong(),
+                            startMs = startMs,
+                            endMs = endMs,
                             text = cleanText(text),
                         )
                     )

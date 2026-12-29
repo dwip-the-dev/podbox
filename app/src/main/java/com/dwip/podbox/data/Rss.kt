@@ -64,7 +64,7 @@ object Rss {
             attrRegex.findAll(tag).forEach { m ->
                 val key = m.groupValues[1].lowercase(Locale.ROOT)
                 val value = m.groupValues[2].ifEmpty { m.groupValues[3] }
-                out[key] = unescapeXml(value)
+                out[key] = unescapeXml(value).trim()
             }
             return out
         }
@@ -86,7 +86,7 @@ object Rss {
                     val attrs = mutableMapOf<String, String>()
                     attrRegex.findAll(m.value).forEach { a ->
                         attrs[a.groupValues[1].lowercase(Locale.ROOT)] =
-                            unescapeXml(a.groupValues[2].ifEmpty { a.groupValues[3] })
+                            unescapeXml(a.groupValues[2].ifEmpty { a.groupValues[3] }).trim()
                     }
                     attrs
                 }.toList()
@@ -151,7 +151,7 @@ object Rss {
         return unescapeXml(s).trim()
     }
 
-    private val entityRegex = Regex("&(amp|quot|apos|nbsp|lt|gt|#x[0-9a-fA-F]+|#[0-9]+);")
+    private val entityRegex = Regex("&(amp|quot|apos|nbsp|lt|gt|rsquo|lsquo|rdquo|ldquo|hellip|mdash|ndash|copy|reg|trade|bull|middot|laquo|raquo|#x[0-9a-fA-F]+|#[0-9]+);")
 
     /** Single-pass decoding so "&amp;lt;" becomes "&lt;" instead of "<", and bad surrogates are safe. */
     private fun unescapeXml(raw: String): String = entityRegex.replace(raw) { m ->
@@ -162,6 +162,20 @@ object Rss {
             "nbsp" -> " "
             "lt" -> "<"
             "gt" -> ">"
+            "rsquo" -> "’"
+            "lsquo" -> "‘"
+            "rdquo" -> "”"
+            "ldquo" -> "“"
+            "hellip" -> "…"
+            "mdash" -> "—"
+            "ndash" -> "–"
+            "copy" -> "©"
+            "reg" -> "®"
+            "trade" -> "™"
+            "bull" -> "•"
+            "middot" -> "·"
+            "laquo" -> "«"
+            "raquo" -> "»"
             else -> {
                 val hex = entity.startsWith("#x")
                 val code = entity.substring(if (hex) 2 else 1).toIntOrNull(if (hex) 16 else 10)
@@ -262,22 +276,22 @@ object Rss {
                             if (inItem) itemEpisodeType = t.lowercase(Locale.ROOT)
                         }
                         "enclosure" -> {
-                            val url = attr(parser, "url")
+                            val url = attr(parser, "url")?.trim()
                             if (inItem && !url.isNullOrBlank()) {
-                                val type = attr(parser, "type")?.lowercase(Locale.ROOT).orEmpty()
-                                if (type.startsWith("audio/") || type.isBlank()) itemAudio = url
-                                else if (itemFallbackAudio == null) itemFallbackAudio = url
+                                val type = attr(parser, "type")?.lowercase(Locale.ROOT)?.trim().orEmpty()
+                                if ((type.startsWith("audio/") || type.isBlank()) && itemAudio == null) itemAudio = url
+                                else if (itemFallbackAudio == null && !type.startsWith("image/")) itemFallbackAudio = url
                             }
                         }
                         "content" -> {
-                            val url = attr(parser, "url")
-                            val type = attr(parser, "type")?.lowercase(Locale.ROOT).orEmpty()
+                            val url = attr(parser, "url")?.trim()
+                            val type = attr(parser, "type")?.lowercase(Locale.ROOT)?.trim().orEmpty()
                             if (inItem && !url.isNullOrBlank() && itemAudio == null &&
                                 !type.startsWith("image/")) itemAudio = url
                         }
                         "image" -> {
-                            val href = attr(parser, "href")
-                            if (href != null) {
+                            val href = attr(parser, "href")?.trim()
+                            if (!href.isNullOrBlank()) {
                                 if (inItem) {
                                     if (itemImage == null) itemImage = href
                                 } else {
@@ -290,17 +304,17 @@ object Rss {
                             }
                         }
                         "chapters" -> {
-                            val url = attr(parser, "url")
-                            if (inItem && url != null) itemChapters = url
+                            val url = attr(parser, "url")?.trim()
+                            if (inItem && !url.isNullOrBlank()) itemChapters = url
                         }
                         "transcript" -> {
-                            val url = attr(parser, "url")
-                            val type = attr(parser, "type") ?: "text/vtt"
-                            if (url != null) itemTranscripts.add(TranscriptRef(url, type))
+                            val url = attr(parser, "url")?.trim()
+                            val type = attr(parser, "type")?.trim()?.ifBlank { "text/vtt" } ?: "text/vtt"
+                            if (!url.isNullOrBlank()) itemTranscripts.add(TranscriptRef(url!!, type))
                         }
                         "category" -> {
-                            val text = attr(parser, "text")
-                            if (text != null && !inItem && channelGenre == null) channelGenre = text
+                            val text = attr(parser, "text")?.trim()
+                            if (!text.isNullOrBlank() && !inItem && channelGenre == null) channelGenre = text
                         }
                     }
                 }
@@ -392,7 +406,7 @@ object Rss {
         for (i in 0 until parser.attributeCount) {
             val n = parser.getAttributeName(i) ?: continue
             if (n.equals(local, ignoreCase = true) || n.endsWith(":$local", ignoreCase = true)) {
-                return parser.getAttributeValue(i)
+                return parser.getAttributeValue(i)?.trim()
             }
         }
         return null
@@ -405,7 +419,10 @@ object Rss {
         "EEE, dd MMM yyyy HH:mm zzz",
         "yyyy-MM-dd'T'HH:mm:ssX",
         "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
         "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd",
     )
 
     fun parseDate(raw: String?): Long {
@@ -424,11 +441,11 @@ object Rss {
         val s = raw.trim()
         return try {
             if (s.contains(':')) {
-                var total = 0L
-                s.split(':').forEach { part -> total = total * 60 + (part.toLongOrNull() ?: 0L) }
-                total
+                var total = 0.0
+                s.split(':').forEach { part -> total = total * 60 + (part.toDoubleOrNull() ?: 0.0) }
+                total.toLong().coerceAtLeast(0L)
             } else {
-                s.toDoubleOrNull()?.toLong() ?: 0L
+                s.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
             }
         } catch (_: Throwable) {
             0L

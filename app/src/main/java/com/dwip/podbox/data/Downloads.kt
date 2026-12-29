@@ -67,18 +67,15 @@ object Downloads {
         directory(appContext)
         synchronized(jobs) {
             if (jobs[episode.id]?.isActive == true) return
-        }
-        if (isDownloaded(appContext, episode.id)) {
-            update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+            if (isDownloaded(appContext, episode.id)) {
+                update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
+                clearNotification(appContext, episode.id)
+                onDone(episode)
+                return
+            }
             clearNotification(appContext, episode.id)
-            onDone(episode)
-            return
-        }
-        clearNotification(appContext, episode.id)
-        update(episode.id) { DownloadState(episode.id, 0f, DownloadStatus.QUEUED) }
-        notifyProgress(appContext, episode, 0f)
-
-        synchronized(jobs) {
+            update(episode.id) { DownloadState(episode.id, 0f, DownloadStatus.QUEUED) }
+            notifyProgress(appContext, episode, 0f)
             if (jobs[episode.id]?.isActive == true) return
             jobs[episode.id] = scope.launch {
                 val myJob = coroutineContext[Job]
@@ -93,6 +90,7 @@ object Downloads {
                         notifyProgress(appContext, episode, progress)
                     }
                 }
+                if (myJob?.isActive != true) return@launch
                 if (ok) {
                     update(episode.id) { it.copy(progress = 1f, status = DownloadStatus.DONE) }
                     notifyDone(appContext, episode)

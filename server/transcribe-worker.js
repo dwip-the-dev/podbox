@@ -66,7 +66,7 @@ export default {
         format = (url.searchParams.get("format") || "vtt").toLowerCase();
         language = url.searchParams.get("lang") || undefined;
         prompt = url.searchParams.get("prompt") || undefined;
-        duration = Number(url.searchParams.get("duration")) || 0;
+        duration = Math.max(0, Number(url.searchParams.get("duration")) || 0);
       } else {
         const contentType = request.headers.get("content-type") || "";
         if (!contentType.includes("application/json")) {
@@ -82,6 +82,7 @@ export default {
         format = String(body?.format || "vtt").toLowerCase();
         language = body?.lang ? String(body.lang) : undefined;
         prompt = body?.prompt ? String(body.prompt) : undefined;
+        duration = Math.max(0, Number(body?.duration) || 0);
       }
 
       if (!audioUrl) {
@@ -252,50 +253,81 @@ async function fetchAudio(audioUrl, maxBytes) {
   const totalBytes = Number(contentRange?.split("/")[1]) || Number(response.headers.get("content-length")) || 0;
 
   if (!response.body) {
-    const buffer = await response.arrayBuffer();
-    clearTimeout(timer);
-    return { bytes: buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer, totalBytes };
+    try {
+      const buffer = await response.arrayBuffer();
+      return { bytes: buffer.byteLength > maxBytes ? buffer.slice(0, maxBytes) : buffer, totalBytes };
+    } catch (error) {
+      if (error?.name === "AbortError") throw new Error("Audio download timed out");
+      throw new Error(`Could not fetch audio: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const reader = response.body.getReader();
   const chunks = [];
   let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    if (total + value.byteLength > maxBytes) {
-      chunks.push(value.subarray(0, maxBytes - total));
-      total = maxBytes;
-      try { await reader.cancel(); } catch (_) {}
-      break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      if (total + value.byteLength > maxBytes) {
+        chunks.push(value.subarray(0, maxBytes - total));
+        total = maxBytes;
+        try { await reader.cancel(); } catch (_) {}
+        break;
+      }
+      total += value.byteLength;
+      chunks.push(value);
     }
-    total += value.byteLength;
-    chunks.push(value);
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { bytes: merged.buffer, totalBytes };
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Audio download timed out");
+    throw new Error(`Could not fetch audio: ${error instanceof Error ? error.message : error}`);
+  } finally {
+    clearTimeout(timer);
   }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  clearTimeout(timer);
-  return { bytes: merged.buffer, totalBytes };
 }
 
 function isBlockedHost(hostname) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host === "0.0.0.0" || host === "::" || host === "::1") return true;
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) return true;
+  if (host === "localhost" || host === "0.0.0.0" || host === "::" || host === "::1" || host === "0" || host === "::0") return true;
   if (/^\d+$/.test(host)) return true; // decimal IPv4 form
-  if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (/^0x[0-9a-f]+$/i.test(host)) return true; // hex IPv4 form
+  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return true;
+  const ipv4Match = host.match(/^(\d{1,3})(?:\.(\d{1,3})){0,3}$/);
+  if (ipv4Match) {
+    const parts = host.split(".").map((p) => Number(p));
+    while (parts.length < 4) parts.unshift(0);
+    if (parts.every((p) => Number.isInteger(p) && p >= 0 && p <= 255)) {
+      const [a, b] = parts;
+      if (parts[0] === 0 || parts[0] === 127) return true;
+      if (parts[0] === 10) return true;
+      if (parts[0] === 192 && parts[1] === 168) return true;
+      if (parts[0] === 169 && parts[1] === 254) return true;
+      if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+      if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+      if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return true;
+      if (parts[0] >= 224) return true;
+    }
+  }
   if (/^127\./.test(host)) return true;
   if (/^10\./.test(host)) return true;
   if (/^192\.168\./.test(host)) return true;
   if (/^169\.254\./.test(host)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return true; // CGNAT
-  if (/^(fc|fd|fe[89ab])[0-9a-f]:/.test(host)) return true; // IPv6 ULA / link-local
-  if (/^::ffff:(127|10|192\.168|169\.254)/.test(host)) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return true;
+  if (/^(fc|fd|fe[89ab]|fec0)/.test(host)) return true;
+  if (/^::ffff:(127|10|192\.168|169\.254|0)/.test(host)) return true;
+  if (host.startsWith("fe80:") || host.startsWith("fec0:")) return true;
   return false;
 }
 

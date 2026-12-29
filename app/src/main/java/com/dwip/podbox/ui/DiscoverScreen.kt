@@ -67,8 +67,9 @@ fun DiscoverScreen(
         }
     }
     LaunchedEffect(app.discover.keys) {
-        if (app.discover.isNotEmpty() && app.discover[genre] == null) {
-            genre = app.discover.keys.first()
+        // Only auto-pick a genre when the user hasn't actively chosen one and nothing is loading.
+        if (app.discover.isNotEmpty() && app.discover[genre] == null && pendingGenre == null && !app.discoverLoading) {
+            genre = app.discover.keys.firstOrNull() ?: genre
         }
     }
     val listState = rememberLazyListState()
@@ -100,7 +101,7 @@ fun DiscoverScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(com.dwip.podbox.data.Itunes.genres) { g ->
+                items(com.dwip.podbox.data.Itunes.genres, key = { it }) { g ->
                     Chip(
                         label = g,
                         selected = g == genre,
@@ -130,7 +131,7 @@ fun DiscoverScreen(
         val list = app.discover[genre] ?: emptyList()
 
         if (list.isEmpty() && app.discoverLoading) {
-            items(5) {
+            items(5, key = { "shimmer_$it" }) {
                 ShimmerBox(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -239,7 +240,7 @@ private fun DiscoverRow(podcast: Podcast, onClick: () -> Unit) {
             if (!podcast.artwork.isNullOrBlank()) {
                 AsyncImage(
                     model = podcast.artwork,
-                    contentDescription = null,
+                    contentDescription = podcast.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(72.dp),
                 )

@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
         com.dwip.podbox.play.PlayerHub.saveProgress()
     }
 
+    override fun onDestroy() {
+        com.dwip.podbox.play.PlayerHub.saveProgress()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

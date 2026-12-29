@@ -203,7 +203,7 @@ object PlayerHub {
         lastPeriodicSave = 0L
         _ui.value = _ui.value.copy(
             episode = episode,
-            positionMs = positionMs,
+            positionMs = positionMs.coerceIn(0L, episode.durationSec * 1000L),
             durationMs = episode.durationSec * 1000,
             isPlaying = false,
         )
@@ -234,7 +234,7 @@ object PlayerHub {
         val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(episode.audioUrl)
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
-        val resumeAt = store?.progressFor(episode.id) ?: 0L
+        val resumeAt = (store?.progressFor(episode.id) ?: 0L).coerceIn(0L, episode.durationSec * 1000L)
         if (resumeAt > 5_000) {
             c.seekTo(resumeAt)
             pendingSeek(resumeAt)
@@ -257,7 +257,7 @@ object PlayerHub {
         val mediaUri = if (local != null) Uri.fromFile(local) else Uri.parse(ep.audioUrl)
         c.setMediaItem(MediaItem.fromUri(mediaUri))
         c.prepare()
-        val resumeAt = store?.progressFor(ep.id) ?: 0L
+        val resumeAt = (store?.progressFor(ep.id) ?: 0L).coerceIn(0L, ep.durationSec * 1000L)
         if (resumeAt > 5_000) {
             c.seekTo(resumeAt)
             pendingSeek(resumeAt)
@@ -270,6 +270,8 @@ object PlayerHub {
         val c = controller ?: return
         val ep = _ui.value.episode
         if (c.mediaItemCount == 0 && ep != null) {
+            // Save where we were before wiping the loaded episode from the UI.
+            saveProgress()
             _ui.value = _ui.value.copy(episode = null)
             play(ep)
             return
@@ -291,9 +293,12 @@ object PlayerHub {
         val c = controller ?: return
         val duration = _ui.value.durationMs
         val target = ms.coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+        // Compare against the position we are actually showing, which may be a pending seek that
+        // ExoPlayer has not reported back yet.
+        val base = if (seekPendingTarget >= 0L) seekPendingTarget else c.currentPosition
         // A near-duplicate seek (double tap, recomposition) would restart the audio pipeline for
         // nothing, which knocks captions out of sync — skip it.
-        if (kotlin.math.abs(target - c.currentPosition) < 400L) return
+        if (kotlin.math.abs(target - base) < 400L) return
         c.seekTo(target)
         pendingSeek(target)
     }
@@ -337,8 +342,7 @@ object PlayerHub {
     }
 
     fun applySkipSilencePreference() {
-        val enabled = store?.skipSilence ?: false
-        if (enabled) sendSkipSilence(true)
+        sendSkipSilence(store?.skipSilence ?: false)
     }
 
     fun setSpeed(speed: Float) {

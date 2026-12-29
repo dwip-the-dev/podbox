@@ -24,16 +24,16 @@ data class Podcast(
 
     companion object {
         fun fromJson(o: JSONObject): Podcast? {
-            val feed = o.optString("feedUrl")
+            val feed = o.optString("feedUrl").trim()
             if (feed.isBlank()) return null
             return Podcast(
-                id = o.optString("id", feed).ifBlank { feed },
-                title = o.optString("title", "Podcast"),
-                author = o.optString("author", ""),
-                artwork = o.optString("artwork").ifBlank { null },
+                id = o.optString("id", feed).trim().ifBlank { feed },
+                title = o.optString("title", "Podcast").trim().ifBlank { "Podcast" },
+                author = o.optString("author", "").trim(),
+                artwork = o.optString("artwork").trim().ifBlank { null },
                 feedUrl = feed,
-                description = o.optString("description").ifBlank { null },
-                genre = o.optString("genre").ifBlank { null },
+                description = o.optString("description").trim().ifBlank { null },
+                genre = o.optString("genre").trim().ifBlank { null },
             )
         }
     }
@@ -72,26 +72,26 @@ data class Episode(
 
     companion object {
         fun fromJson(o: JSONObject): Episode? {
-            val audio = o.optString("audioUrl")
+            val audio = o.optString("audioUrl").trim()
             if (audio.isBlank()) return null
             val arr = o.optJSONArray("transcripts") ?: JSONArray()
             val refs = mutableListOf<TranscriptRef>()
             for (i in 0 until arr.length()) {
                 val r = arr.optJSONObject(i) ?: continue
-                val u = r.optString("url")
-                if (u.isNotBlank()) refs.add(TranscriptRef(u, r.optString("type", "text/vtt")))
+                val u = r.optString("url").trim()
+                if (u.isNotBlank()) refs.add(TranscriptRef(u, r.optString("type", "text/vtt").trim().ifBlank { "text/vtt" }))
             }
             return Episode(
-                id = o.optString("id", audio).ifBlank { audio },
-                podcastTitle = o.optString("podcastTitle", ""),
-                podcastArtwork = o.optString("podcastArtwork").ifBlank { null },
-                title = o.optString("title", "Episode"),
-                description = o.optString("description").ifBlank { null },
+                id = o.optString("id", audio).trim().ifBlank { audio },
+                podcastTitle = o.optString("podcastTitle", "").trim(),
+                podcastArtwork = o.optString("podcastArtwork").trim().ifBlank { null },
+                title = o.optString("title", "Episode").trim().ifBlank { "Episode" },
+                description = o.optString("description").trim().ifBlank { null },
                 audioUrl = audio,
                 pubDate = o.optLong("pubDate", 0L),
                 durationSec = o.optLong("durationSec", 0L),
                 transcripts = refs,
-                chaptersUrl = o.optString("chaptersUrl").ifBlank { null },
+                chaptersUrl = o.optString("chaptersUrl").trim().ifBlank { null },
             )
         }
     }

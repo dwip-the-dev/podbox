@@ -16,16 +16,13 @@ android {
         targetSdk = 36
         versionCode = (project.findProperty("podboxVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("podboxVersionName") as String?) ?: "1.0.0"
-    }
-
-    ndkVersion = "27.0.12077973"
-
-    defaultConfig {
         ndk {
             // Whisper runs on the phone CPU; arm64 is the main target, armv7 for older phones.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
+
+    ndkVersion = "27.0.12077973"
 
     externalNativeBuild {
         cmake {

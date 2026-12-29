@@ -316,7 +316,7 @@ fun GradientAvatar(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = letter.take(1).uppercase(),
+            text = letter.trim().take(1).ifBlank { "?" }.uppercase(),
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = (size * 0.42).sp,
@@ -542,7 +542,7 @@ fun EpisodeRow(
                         Downloads.isDownloaded(context, episode.id)
                     val running = downloadState?.status == DownloadStatus.RUNNING ||
                         downloadState?.status == DownloadStatus.QUEUED
-                    IconButton(onClick = onDownload, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onDownload, modifier = Modifier.size(44.dp)) {
                         when {
                             running -> CircularProgressIndicator(
                                 progress = { (downloadState?.progress ?: 0f).coerceIn(0f, 1f) },
@@ -567,7 +567,7 @@ fun EpisodeRow(
                 }
                 val moreAction = onMore ?: onQueue
                 if (moreAction != null) {
-                    IconButton(onClick = moreAction, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = moreAction, modifier = Modifier.size(44.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "More actions",
@@ -620,8 +620,8 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                     if (dragOffset.value < -openThreshold || velocity < -800f) {
                         scope.launch {
                             dragOffset.animateTo(-openThreshold * 1.6f, spring(0.85f, 340f))
-                            onOpen()
                             dragOffset.snapTo(0f)
+                            onOpen()
                         }
                     } else {
                         scope.launch { dragOffset.animateTo(0f, settle) }
@@ -672,7 +672,7 @@ fun MiniPlayer(onOpen: () -> Unit, backdrop: Backdrop? = null) {
                 }
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .bouncyClickable(onClick = { PlayerHub.toggle() }, pressedScale = 0.88f)
                         .semantics(mergeDescendants = true) { role = Role.Button },

@@ -249,9 +249,10 @@ class Store(context: Context) {
     /** All bookmarked moments with their episode metadata, newest first. */
     fun allBookmarks(): List<Pair<Episode, Long>> {
         val out = mutableListOf<Pair<Episode, Long>>()
-        for (key in prefs.all.keys) {
+        for (key in prefs.all.keys.toList()) {
             if (!key.startsWith("bookmarks_")) continue
             val id = key.removePrefix("bookmarks_")
+            if (id.isBlank()) continue
             val meta = prefs.getString("bookmark_ep_$id", null)
                 ?.let { runCatching { Episode.fromJson(JSONObject(it)) }.getOrNull() }
                 ?: continue
@@ -298,15 +299,15 @@ class Store(context: Context) {
         }
 
     var transcribeModel: String
-        get() = prefs.getString(KEY_TRANSCRIBE_MODEL, "whisper-large-v3-turbo") ?: "whisper-large-v3-turbo"
+        get() = prefs.getString(KEY_TRANSCRIBE_MODEL, "whisper-large-v3-turbo")?.ifBlank { "whisper-large-v3-turbo" } ?: "whisper-large-v3-turbo"
         set(value) {
-            prefs.edit().putString(KEY_TRANSCRIBE_MODEL, value.trim()).apply()
+            prefs.edit().putString(KEY_TRANSCRIBE_MODEL, value.trim().ifBlank { "whisper-large-v3-turbo" }).apply()
         }
 
     var profileImagePath: String?
-        get() = prefs.getString(KEY_PROFILE_IMAGE, null)?.takeIf { java.io.File(it).exists() }
+        get() = prefs.getString(KEY_PROFILE_IMAGE, null)?.trim()?.takeIf { it.isNotBlank() && java.io.File(it).exists() }
         set(value) {
-            prefs.edit().putString(KEY_PROFILE_IMAGE, value).apply()
+            prefs.edit().putString(KEY_PROFILE_IMAGE, value?.trim()?.ifBlank { null }).apply()
         }
 
     var interests: List<String>
@@ -357,19 +358,35 @@ class Store(context: Context) {
         if (root.optString("app") != "podbox") return false
         val data = root.optJSONObject("data") ?: return false
         if (data.length() == 0) return false
+
+        // Validate every entry before touching storage, so a corrupt document can never
+        // leave SharedPreferences half-cleared.
+        val entries = mutableMapOf<String, Any?>()
+        for (key in data.keys()) {
+            if (key.isBlank()) return false
+            val raw = data.optString(key)
+            val value: Any? = when {
+                raw.startsWith("b:") -> runCatching { raw.substring(2).toBooleanStrict() }.getOrNull() ?: return false
+                raw.startsWith("i:") -> runCatching { raw.substring(2).toInt() }.getOrNull() ?: return false
+                raw.startsWith("l:") -> runCatching { raw.substring(2).toLong() }.getOrNull() ?: return false
+                raw.startsWith("f:") -> runCatching { raw.substring(2).toFloat() }.getOrNull() ?: return false
+                raw.startsWith("s:") -> raw.substring(2)
+                else -> return false
+            }
+            entries[key] = value
+        }
+
         val editor = prefs.edit()
         editor.clear()
-        for (key in data.keys()) {
-            val raw = data.optString(key)
-            val ok = when {
-                raw.startsWith("b:") -> runCatching { editor.putBoolean(key, raw.substring(2).toBooleanStrict()) }.isSuccess
-                raw.startsWith("i:") -> runCatching { editor.putInt(key, raw.substring(2).toInt()) }.isSuccess
-                raw.startsWith("l:") -> runCatching { editor.putLong(key, raw.substring(2).toLong()) }.isSuccess
-                raw.startsWith("f:") -> runCatching { editor.putFloat(key, raw.substring(2).toFloat()) }.isSuccess
-                raw.startsWith("s:") -> runCatching { editor.putString(key, raw.substring(2)) }.isSuccess
-                else -> false
+        for ((key, value) in entries) {
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+                else -> return false
             }
-            if (!ok) return false
         }
         return editor.commit()
     }

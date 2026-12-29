@@ -103,6 +103,12 @@ fun SearchScreen(
                         textStyle = TextStyle(color = Palette.text, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
                         cursorBrush = SolidColor(Palette.primary),
                         singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onSearch = { app.runSearch() },
+                        ),
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
                                 Text(
@@ -129,7 +135,7 @@ fun SearchScreen(
         }
 
         if (app.searching) {
-            items(4) {
+            items(4, key = { "search_shimmer_$it" }) {
                 ShimmerBox(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -176,7 +182,7 @@ fun SearchScreen(
                         if (!podcast.artwork.isNullOrBlank()) {
                             AsyncImage(
                                 model = podcast.artwork,
-                                contentDescription = null,
+                                contentDescription = podcast.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(64.dp),
                             )
@@ -232,7 +238,7 @@ private fun LazyRowOfSuggestions(onPick: (String) -> Unit) {
     androidx.compose.foundation.lazy.LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(suggestions) { s ->
+        items(suggestions, key = { it }) { s ->
             Chip(label = s, selected = false, onClick = { onPick(s) })
         }
     }

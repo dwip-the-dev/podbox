@@ -149,7 +149,7 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(listOfNotNull(playerUi.episode)) { ep ->
+                        items(listOfNotNull(playerUi.episode), key = { it.id }) { ep ->
                             Column(
                                 modifier = Modifier
                                     .width(120.dp)
@@ -207,7 +207,7 @@ fun LibraryScreen(
             items(app.downloads, key = { "dl_${it.id}" }) { ep ->
                 EpisodeRow(
                     episode = ep,
-                    progressMs = app.store.progressFor(ep.id),
+                    progressMs = if (playerUi.episode?.id == ep.id) playerUi.positionMs else app.store.progressFor(ep.id),
                     onPlay = { app.play(ep); onOpenPlayer() },
                     onClick = { app.play(ep); onOpenPlayer() },
                     onMore = { pendingDelete = ep },
@@ -328,7 +328,7 @@ fun LibraryScreen(
             items(app.history.take(10), key = { "hist_${it.id}" }) { ep ->
                 EpisodeRow(
                     episode = ep,
-                    progressMs = app.store.progressFor(ep.id),
+                    progressMs = if (playerUi.episode?.id == ep.id) playerUi.positionMs else app.store.progressFor(ep.id),
                     onPlay = { app.play(ep); onOpenPlayer() },
                     onClick = { app.play(ep); onOpenPlayer() },
                     played = app.played.contains(ep.id),
@@ -337,7 +337,7 @@ fun LibraryScreen(
             }
         }
 
-        if (app.subscriptions.isEmpty() && app.queue.isEmpty() && app.downloads.isEmpty() && bookmarks.isEmpty() && app.history.isEmpty()) {
+        if (app.subscriptions.isEmpty() && app.queue.isEmpty() && app.downloads.isEmpty() && bookmarks.isEmpty() && app.history.isEmpty() && app.favourites.isEmpty()) {
             item {
                 EmptyStateCard(
                     title = "Your library is empty",
