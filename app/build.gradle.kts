@@ -123,7 +123,7 @@ dependencies {
 
     // Motion: Lottie for looping loaders and vector animation
     implementation("com.airbnb.android:lottie-compose:6.7.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
