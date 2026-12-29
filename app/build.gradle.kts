@@ -117,7 +117,7 @@ dependencies {
     implementation("androidx.media3:media3-common:1.9.5")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("androidx.palette:palette-ktx:1.1.0")
     // Liquid Glass / Backdrop (Kyant0/AndroidLiquidGlass, Apache-2.0)
     implementation("io.github.kyant0:backdrop:1.0.2")
 
